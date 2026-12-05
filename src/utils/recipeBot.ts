@@ -1,4 +1,5 @@
 import type { Recipe } from '../types';
+import type { Language } from '../context/LanguageContext';
 import { ALL_RECIPES } from '../data/recipes';
 import { PANTRY_MAP } from '../data/pantry';
 import {
@@ -6,9 +7,14 @@ import {
   formatINR,
   getMealKitPrice,
   getScaledIngredientDisplay,
-  getScaledSteps,
   scaleNutrition,
 } from './scaling';
+import {
+  getLocalizedRecipeMeta,
+  getLocalizedScaledSteps,
+  localizeIngredientName,
+  localizeUnitText,
+} from '../i18n/recipeTelugu';
 
 export interface StepTiming {
   seconds: number;
@@ -26,11 +32,11 @@ export function formatCountdown(totalSeconds: number): string {
 export function getStepTiming(stepText: string): StepTiming {
   const text = stepText.toLowerCase();
 
-  // Long soaking / overnight fermentation steps: show actual soak label, wait 2 min before prompt/next (user can click Next Step Now anytime)
-  if (text.includes('overnight')) {
+  // Long soaking / overnight fermentation steps (English & Telugu)
+  if (text.includes('overnight') || text.includes('రాత్రంతా')) {
     return { seconds: 120, label: 'Overnight soak', isLongSoak: true };
   }
-  const hourRange = text.match(/(\d+)\s*[–-]\s*(\d+)\s*hours?/);
+  const hourRange = text.match(/(\d+)\s*[–-]\s*(\d+)\s*(?:hours?|గంటలు?)/);
   if (hourRange) {
     return {
       seconds: 120,
@@ -38,7 +44,7 @@ export function getStepTiming(stepText: string): StepTiming {
       isLongSoak: true,
     };
   }
-  const singleHour = text.match(/(\d+)\s*hours?/);
+  const singleHour = text.match(/(\d+)\s*(?:hours?|గంటలు?)/);
   if (singleHour) {
     return {
       seconds: 120,
@@ -47,21 +53,21 @@ export function getStepTiming(stepText: string): StepTiming {
     };
   }
 
-  // Explicit minute ranges like "2–3 minutes" or "20–30 minutes"
-  const minRange = text.match(/(\d+)\s*[–-]\s*(\d+)\s*minutes?/);
+  // Explicit minute ranges like "2–3 minutes" or "2–3 నిమిషాలు"
+  const minRange = text.match(/(\d+)\s*[–-]\s*(\d+)\s*(?:minutes?|నిమిషాలు?|నిమి\.?)/);
   if (minRange) {
     const mins = parseInt(minRange[1], 10);
     return { seconds: mins * 60, label: `${minRange[1]}–${minRange[2]} min` };
   }
 
-  // Explicit single minute count like "15 minutes", "5 minutes", "2 minutes"
-  const singleMin = text.match(/(\d+)\s*minutes?/);
+  // Explicit single minute count like "15 minutes" or "15 నిమిషాలు"
+  const singleMin = text.match(/(\d+)\s*(?:minutes?|నిమిషాలు?|నిమి\.?)/);
   if (singleMin) {
     const mins = parseInt(singleMin[1], 10);
     return { seconds: mins * 60, label: `${mins} min` };
   }
 
-  if (text.includes('for a minute')) {
+  if (text.includes('for a minute') || text.includes('1 నిమిషం')) {
     return { seconds: 60, label: '1 min' };
   }
 
@@ -135,21 +141,26 @@ export function processBotCommand(params: {
   servings: number;
   activeStep: number;
   ownedPantryIds: Set<string>;
+  lang?: Language;
 }): BotActionResult {
-  const { input, recipe, servings, activeStep, ownedPantryIds } = params;
+  const { input, recipe, servings, activeStep, ownedPantryIds, lang = 'en' } = params;
+  const isTe = lang === 'te';
   const raw = input.trim();
   const q = raw.toLowerCase();
 
-  // 1. Check if user wants to scale servings ("for 6 persons", "cook for 8", "change to 2 people")
+  // 1. Check if user wants to scale servings ("for 6 persons", "6 మందికి", etc.)
   const servingMatch = q.match(
     /(?:for|to|scale\s+to|make\s+for|cook\s+for|serve|servings?)\s+(\d{1,2})(?:\s*(?:persons?|people|members?|servings?|p))?/i
   );
+  const teluguServingMatch = raw.match(/(\d{1,2})\s*(?:మంది|మందికి|వ్యక్తుల|వ్యక్తి)/);
   const standaloneServingMatch = q.match(/^(\d{1,2})\s*(?:persons?|people|members?|servings?)$/i);
   const parsedCount = servingMatch
     ? parseInt(servingMatch[1], 10)
-    : standaloneServingMatch
-      ? parseInt(standaloneServingMatch[1], 10)
-      : null;
+    : teluguServingMatch
+      ? parseInt(teluguServingMatch[1], 10)
+      : standaloneServingMatch
+        ? parseInt(standaloneServingMatch[1], 10)
+        : null;
 
   // Check if they also named a different recipe in the same sentence
   const matchedDishes = findMatchingRecipes(q);
@@ -159,14 +170,22 @@ export function processBotCommand(params: {
       : undefined;
 
   const targetRecipe = switchedDish ?? recipe;
+  const targetMeta = getLocalizedRecipeMeta(targetRecipe, lang);
   const targetServings =
     parsedCount && parsedCount >= 1 && parsedCount <= 24 ? parsedCount : servings;
-  const scaledSteps = getScaledSteps(targetRecipe, targetServings);
+  const scaledSteps = getLocalizedScaledSteps(targetRecipe, targetServings, lang);
+  const personsText = isTe
+    ? targetServings === 1
+      ? '1 వ్యక్తికి'
+      : `${targetServings} మందికి`
+    : `${targetServings} ${targetServings === 1 ? 'person' : 'persons'}`;
 
   // If user switched dish AND/OR changed servings
   if (switchedDish) {
     const firstStep = scaledSteps[0];
-    const intro = `Switched to ${switchedDish.name} (${switchedDish.region} · ${switchedDish.category}) for ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}. Total time is ${switchedDish.prepMinutes + switchedDish.cookMinutes} minutes. Step 1 of ${scaledSteps.length}: ${firstStep}`;
+    const intro = isTe
+      ? `${targetMeta.name} (${personsText}) ఎంచుకున్నాను. మొత్తం సమయం ${switchedDish.prepMinutes + switchedDish.cookMinutes} నిమిషాలు. మొదట, ${firstStep}`
+      : `Switched to ${switchedDish.name} (${switchedDish.region} · ${switchedDish.category}) for ${personsText}. Total time is ${switchedDish.prepMinutes + switchedDish.cookMinutes} minutes. First, ${firstStep}`;
     return {
       reply: intro,
       spokenText: intro,
@@ -181,25 +200,32 @@ export function processBotCommand(params: {
       .slice(0, 6)
       .map(
         (ing) =>
-          `${ing.name} (${getScaledIngredientDisplay(
-            ing.baseAmount,
-            ing.unit,
-            targetRecipe.baseServings,
-            targetServings
+          `${localizeIngredientName(ing.name, ing.pantryId, lang)} (${localizeUnitText(
+            getScaledIngredientDisplay(
+              ing.baseAmount,
+              ing.unit,
+              targetRecipe.baseServings,
+              targetServings
+            ),
+            lang
           )})`
       )
       .join(', ');
     const kitPrice = getMealKitPrice(targetRecipe, targetServings);
-    const reply = `Updated ${targetRecipe.name} to ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}. Key scaled amounts: ${ingPreview}${targetRecipe.ingredients.length > 6 ? ', and more in the checklist' : ''}. Meal kit price for ${targetServings} is ${formatINR(kitPrice)}. Ready for Step ${activeStep + 1}?`;
+    const reply = isTe
+      ? `${targetMeta.name} కొలతలను ${personsText} మార్చాను. ముఖ్య పదార్థాలు: ${ingPreview}. మీల్ కిట్ ధర ${formatINR(kitPrice)}.`
+      : `Updated ${targetRecipe.name} to ${personsText}. Key scaled amounts: ${ingPreview}${targetRecipe.ingredients.length > 6 ? ', and more in the checklist' : ''}. Meal kit price for ${targetServings} is ${formatINR(kitPrice)}.`;
     return {
       reply,
-      spokenText: `Updated ${targetRecipe.name} for ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}. Key ingredients: ${ingPreview}.`,
+      spokenText: isTe
+        ? `${targetMeta.name} ${personsText} మార్చాను. ముఖ్య పదార్థాలు: ${ingPreview}.`
+        : `Updated ${targetRecipe.name} for ${personsText}. Key ingredients: ${ingPreview}.`,
       newServings: targetServings,
     };
   }
 
   // 2. Step navigation commands
-  const explicitStepMatch = q.match(/step\s*(\d{1,2})/i);
+  const explicitStepMatch = q.match(/(?:step|దశ)\s*(\d{1,2})/i);
   if (explicitStepMatch) {
     const requested = parseInt(explicitStepMatch[1], 10) - 1;
     if (requested >= 0 && requested < scaledSteps.length) {
@@ -207,57 +233,83 @@ export function processBotCommand(params: {
       return { reply: msg, spokenText: scaledSteps[requested], jumpToStep: requested };
     }
     return {
-      reply: `${targetRecipe.name} has ${scaledSteps.length} instructions. Ask for any number from 1 to ${scaledSteps.length}.`,
+      reply: isTe
+        ? `${targetMeta.name} లో ${scaledSteps.length} దశలు ఉన్నాయి. 1 నుండి ${scaledSteps.length} వరకు అడగండి.`
+        : `${targetRecipe.name} has ${scaledSteps.length} instructions. Ask for any number from 1 to ${scaledSteps.length}.`,
     };
   }
 
-  if (/^(start|begin|first step|read from start|start cooking)/.test(q)) {
-    const msg = `Starting ${targetRecipe.name} for ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}.\nFirst, ${scaledSteps[0]}`;
+  if (/^(start|begin|first step|read from start|start cooking)/.test(q) || raw.includes('ప్రారంభించు')) {
+    const msg = isTe
+      ? `${targetMeta.name} (${personsText}) ప్రారంభిస్తున్నాను.\nమొదట, ${scaledSteps[0]}`
+      : `Starting ${targetRecipe.name} for ${personsText}.\nFirst, ${scaledSteps[0]}`;
     return {
       reply: msg,
-      spokenText: `First, ${scaledSteps[0]}`,
+      spokenText: isTe ? `మొదట, ${scaledSteps[0]}` : `First, ${scaledSteps[0]}`,
       jumpToStep: 0,
       startGuidedSession: true,
     };
   }
 
-  if (/(^next$|next step|go next|continue|what'?s next)/.test(q)) {
+  if (/(^next$|next step|go next|continue|what'?s next)/.test(q) || raw.includes('తర్వాత') || raw.includes('తర్వాతి')) {
     if (activeStep + 1 < scaledSteps.length) {
       const nextIdx = activeStep + 1;
-      const prefix = nextIdx === scaledSteps.length - 1 ? 'Finally, ' : 'Next, ';
+      const prefix = isTe
+        ? nextIdx === scaledSteps.length - 1
+          ? 'చివరగా, '
+          : 'తర్వాత, '
+        : nextIdx === scaledSteps.length - 1
+          ? 'Finally, '
+          : 'Next, ';
       const msg = `${prefix}${scaledSteps[nextIdx]}`;
       return { reply: msg, spokenText: msg, jumpToStep: nextIdx };
     }
-    const doneMsg = `You have finished ${targetRecipe.name}. Your dish is ready to serve!`;
+    const doneMsg = isTe
+      ? `${targetMeta.name} పూర్తి అయింది. వడ్డించడానికి సిద్ధంగా ఉంది!`
+      : `You have finished ${targetRecipe.name}. Your dish is ready to serve!`;
     return { reply: doneMsg, spokenText: doneMsg };
   }
 
-  if (/(^prev|^previous|^back|previous step|go back)/.test(q)) {
+  if (/(^prev|^previous|^back|previous step|go back)/.test(q) || raw.includes('వెనుక')) {
     const prevIdx = Math.max(0, activeStep - 1);
     const msg = scaledSteps[prevIdx];
-    return { reply: msg, spokenText: `Going back, ${msg}`, jumpToStep: prevIdx };
+    return {
+      reply: msg,
+      spokenText: isTe ? `వెనుకకు వెళుతున్నాను, ${msg}` : `Going back, ${msg}`,
+      jumpToStep: prevIdx,
+    };
   }
 
-  if (/(^repeat|again|say that again|current step|read step)/.test(q)) {
+  if (/(^repeat|again|say that again|current step|read step)/.test(q) || raw.includes('మళ్ళీ')) {
     const msg = scaledSteps[activeStep];
     return { reply: msg, spokenText: msg, jumpToStep: activeStep };
   }
 
-  if (/(all steps|full recipe|every step|read all|list steps)/.test(q)) {
+  if (/(all steps|full recipe|every step|read all|list steps)/.test(q) || raw.includes('అన్ని దశలు')) {
     const numbered = scaledSteps.map((s, i) => `${i + 1}. ${s}`).join('\n');
-    const reply = `${targetRecipe.name} (${targetServings} ${targetServings === 1 ? 'person' : 'persons'}):\n${numbered}`;
+    const reply = `${targetMeta.name} (${personsText}):\n${numbered}`;
     const spoken =
-      `${targetRecipe.name} for ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}. ` +
+      `${targetMeta.name} ${personsText}. ` +
       scaledSteps
         .map((s, i) =>
-          i === 0 ? `First, ${s}` : i === scaledSteps.length - 1 ? `Finally, ${s}` : `Next, ${s}`
+          isTe
+            ? i === 0
+              ? `మొదట, ${s}`
+              : i === scaledSteps.length - 1
+                ? `చివరగా, ${s}`
+                : `తర్వాత, ${s}`
+            : i === 0
+              ? `First, ${s}`
+              : i === scaledSteps.length - 1
+                ? `Finally, ${s}`
+                : `Next, ${s}`
         )
         .join(' ');
     return { reply, spokenText: spoken };
   }
 
   // 3. Missing ingredients check
-  if (/(missing|need to buy|don'?t have|buy|shopping)/.test(q)) {
+  if (/(missing|need to buy|don'?t have|buy|shopping)/.test(q) || raw.includes('లేనివి') || raw.includes('కొనాలి')) {
     const missing = targetRecipe.ingredients
       .filter((ing) => !ownedPantryIds.has(ing.pantryId) && PANTRY_MAP[ing.pantryId])
       .map((ing) => {
@@ -269,77 +321,113 @@ export function processBotCommand(params: {
           targetServings
         );
         return {
-          name: ing.name,
-          qty: getScaledIngredientDisplay(
-            ing.baseAmount,
-            ing.unit,
-            targetRecipe.baseServings,
-            targetServings
+          name: localizeIngredientName(ing.name, ing.pantryId, lang),
+          qty: localizeUnitText(
+            getScaledIngredientDisplay(
+              ing.baseAmount,
+              ing.unit,
+              targetRecipe.baseServings,
+              targetServings
+            ),
+            lang
           ),
           cost: pantry.price * packs,
         };
       });
 
     if (missing.length === 0) {
-      const msg = `Great news — all ${targetRecipe.ingredients.length} ingredients for ${targetRecipe.name} are checked off as available in your kitchen!`;
+      const msg = isTe
+        ? `శుభవార్త — ${targetMeta.name} కు కావలసిన అన్ని ${targetRecipe.ingredients.length} పదార్థాలు మీ వంటగదిలో సిద్ధంగా ఉన్నాయి!`
+        : `Great news — all ${targetRecipe.ingredients.length} ingredients for ${targetRecipe.name} are checked off as available in your kitchen!`;
       return { reply: msg, spokenText: msg };
     }
 
     const totalCost = missing.reduce((s, m) => s + m.cost, 0);
     const lines = missing.map((m) => `• ${m.name} (${m.qty}) — ${formatINR(m.cost)}`).join('\n');
-    const reply = `You are missing ${missing.length} ingredients for ${targetRecipe.name} (${targetServings} ${targetServings === 1 ? 'person' : 'persons'}), totaling ${formatINR(totalCost)}:\n${lines}\nOpen the recipe page to add missing items to cart or buy them directly.`;
-    const spoken = `You are missing ${missing.length} ingredients for ${targetRecipe.name}: ${missing.map((m) => m.name).join(', ')}. Total estimated cost is ${totalCost} rupees.`;
+    const reply = isTe
+      ? `${targetMeta.name} (${personsText}) కోసం ${missing.length} పదార్థాలు లేవు (మొత్తం ${formatINR(totalCost)}):\n${lines}`
+      : `You are missing ${missing.length} ingredients for ${targetRecipe.name} (${personsText}), totaling ${formatINR(totalCost)}:\n${lines}\nOpen the recipe page to add missing items to cart or buy them directly.`;
+    const spoken = isTe
+      ? `${targetMeta.name} కోసం ${missing.length} పదార్థాలు లేవు: ${missing.map((m) => m.name).join(', ')}. మొత్తం అంచనా ${totalCost} రూపాయలు.`
+      : `You are missing ${missing.length} ingredients for ${targetRecipe.name}: ${missing.map((m) => m.name).join(', ')}. Total estimated cost is ${totalCost} rupees.`;
     return { reply, spokenText: spoken };
   }
 
   // 4. Ingredients list
-  if (/(ingredient|what do i need|items needed|list items)/.test(q)) {
+  if (/(ingredient|what do i need|items needed|list items)/.test(q) || raw.includes('పదార్థాలు')) {
     const lines = targetRecipe.ingredients.map(
       (ing) =>
-        `• ${ing.name}: ${getScaledIngredientDisplay(
-          ing.baseAmount,
-          ing.unit,
-          targetRecipe.baseServings,
-          targetServings
-        )}`
-    );
-    const reply = `Ingredients for ${targetRecipe.name} (${targetServings} ${targetServings === 1 ? 'person' : 'persons'}):\n${lines.join('\n')}`;
-    const spoken = `Ingredients for ${targetRecipe.name}, serving ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}: ${targetRecipe.ingredients
-      .map(
-        (ing) =>
-          `${getScaledIngredientDisplay(
+        `• ${localizeIngredientName(ing.name, ing.pantryId, lang)}: ${localizeUnitText(
+          getScaledIngredientDisplay(
             ing.baseAmount,
             ing.unit,
             targetRecipe.baseServings,
             targetServings
-          )} ${ing.name}`
-      )
-      .join(', ')}.`;
+          ),
+          lang
+        )}`
+    );
+    const reply = isTe
+      ? `${targetMeta.name} (${personsText}) పదార్థాలు:\n${lines.join('\n')}`
+      : `Ingredients for ${targetRecipe.name} (${personsText}):\n${lines.join('\n')}`;
+    const spoken = isTe
+      ? `${targetMeta.name}, ${personsText} కావలసిన పదార్థాలు: ${targetRecipe.ingredients
+          .map(
+            (ing) =>
+              `${localizeUnitText(
+                getScaledIngredientDisplay(
+                  ing.baseAmount,
+                  ing.unit,
+                  targetRecipe.baseServings,
+                  targetServings
+                ),
+                lang
+              )} ${localizeIngredientName(ing.name, ing.pantryId, lang)}`
+          )
+          .join(', ')}.`
+      : `Ingredients for ${targetRecipe.name}, serving ${personsText}: ${targetRecipe.ingredients
+          .map(
+            (ing) =>
+              `${getScaledIngredientDisplay(
+                ing.baseAmount,
+                ing.unit,
+                targetRecipe.baseServings,
+                targetServings
+              )} ${ing.name}`
+          )
+          .join(', ')}.`;
     return { reply, spokenText: spoken };
   }
 
   // 5. Nutrition & calories
-  if (/(nutrition|calorie|kcal|protein|carb|fat|fiber|sodium|macro|healthy)/.test(q)) {
+  if (/(nutrition|calorie|kcal|protein|carb|fat|fiber|sodium|macro|healthy)/.test(q) || raw.includes('పోషకాలు') || raw.includes('కేలరీ')) {
     const per = targetRecipe.nutrition;
     const tot = scaleNutrition(per, targetServings);
-    const reply =
-      `Nutrition for ${targetRecipe.name}:\n` +
-      `• Per Person: ${per.calories} kcal · ${per.protein}g protein · ${per.carbs}g carbs · ${per.fat}g fat · ${per.fiber}g fiber · ${per.sodium}mg sodium.\n` +
-      `• Total Batch (${targetServings} ${targetServings === 1 ? 'person' : 'persons'}): ${tot.calories} kcal · ${tot.protein}g protein · ${tot.carbs}g carbs · ${tot.fat}g fat.`;
-    const spoken = `Per person, ${targetRecipe.name} has ${per.calories} calories, ${per.protein} grams of protein, ${per.carbs} grams of carbs, and ${per.fat} grams of fat. For ${targetServings} ${targetServings === 1 ? 'person' : 'persons'}, the full batch is ${tot.calories} calories.`;
+    const reply = isTe
+      ? `${targetMeta.name} పోషకాలు:\n• ఒక్కో వ్యక్తికి: ${per.calories} kcal · ప్రోటీన్ ${per.protein} గ్రా · కార్బ్స్ ${per.carbs} గ్రా · కొవ్వు ${per.fat} గ్రా · ఫైబర్ ${per.fiber} గ్రా.\n• మొత్తం (${personsText}): ${tot.calories} kcal · ప్రోటీన్ ${tot.protein} గ్రా.`
+      : `Nutrition for ${targetRecipe.name}:\n` +
+        `• Per Person: ${per.calories} kcal · ${per.protein}g protein · ${per.carbs}g carbs · ${per.fat}g fat · ${per.fiber}g fiber · ${per.sodium}mg sodium.\n` +
+        `• Total Batch (${personsText}): ${tot.calories} kcal · ${tot.protein}g protein · ${tot.carbs}g carbs · ${tot.fat}g fat.`;
+    const spoken = isTe
+      ? `ఒక్కో వ్యక్తికి ${targetMeta.name} లో ${per.calories} కేలరీలు, ${per.protein} గ్రాముల ప్రోటీన్, ${per.carbs} గ్రాముల కార్బోహైడ్రేట్లు, ${per.fat} గ్రాముల కొవ్వు ఉంటాయి.`
+      : `Per person, ${targetRecipe.name} has ${per.calories} calories, ${per.protein} grams of protein, ${per.carbs} grams of carbs, and ${per.fat} grams of fat. For ${personsText}, the full batch is ${tot.calories} calories.`;
     return { reply, spokenText: spoken };
   }
 
   // 6. Time & prep
-  if (/(time|how long|minutes|duration|quick)/.test(q)) {
+  if (/(time|how long|minutes|duration|quick)/.test(q) || raw.includes('సమయం')) {
     const total = targetRecipe.prepMinutes + targetRecipe.cookMinutes;
-    const msg = `${targetRecipe.name} takes about ${total} minutes total (${targetRecipe.prepMinutes} minutes prep and ${targetRecipe.cookMinutes} minutes cooking).`;
+    const msg = isTe
+      ? `${targetMeta.name} తయారీకి మొత్తం ${total} నిమిషాలు పడుతుంది (${targetRecipe.prepMinutes} నిమిషాలు సిద్ధం చేయడానికి, ${targetRecipe.cookMinutes} నిమిషాలు వండటానికి).`
+      : `${targetRecipe.name} takes about ${total} minutes total (${targetRecipe.prepMinutes} minutes prep and ${targetRecipe.cookMinutes} minutes cooking).`;
     return { reply: msg, spokenText: msg };
   }
 
   // 7. Spice & heat adjustment
-  if (/(spice|spicy|kids|mild|hot|chilli)/.test(q)) {
-    const msg = `${targetRecipe.name} is rated ${targetRecipe.spiceLevel} spice. To make it milder for kids, reduce the green and red chillies by half and finish with a spoon of warm ghee or serve alongside cool curd.`;
+  if (/(spice|spicy|kids|mild|hot|chilli)/.test(q) || raw.includes('కారం')) {
+    const msg = isTe
+      ? `${targetMeta.name} లో కారం తగ్గించడానికి పచ్చిమిర్చి మరియు కారం సగం వేసి, చివరగా కొద్దిగా నెయ్యి లేదా పెరుగుతో వడ్డించండి.`
+      : `${targetRecipe.name} is rated ${targetRecipe.spiceLevel} spice. To make it milder for kids, reduce the green and red chillies by half and finish with a spoon of warm ghee or serve alongside cool curd.`;
     return { reply: msg, spokenText: msg };
   }
 
@@ -371,7 +459,7 @@ export function processBotCommand(params: {
       const list = top
         .map((r) => `• ${r.name} (${r.region} · ${r.prepMinutes + r.cookMinutes}m · ${r.nutrition.calories} kcal)`)
         .join('\n');
-      const reply = `Here are matching dishes from our 60 fixed recipes:\n${list}\nType a dish name (for example, "Cook ${top[0].name}") to load its steps right here.`;
+      const reply = `Here are matching dishes from our recipes:\n${list}\nType a dish name (for example, "Cook ${top[0].name}") to load its steps right here.`;
       return {
         reply,
         spokenText: `Here are ${top.length} matching dishes: ${top.map((r) => r.name).join(', ')}. Say or type any dish name to start cooking.`,
@@ -391,17 +479,24 @@ export function processBotCommand(params: {
   }
 
   // Default helpful command guide
-  const helpMsg =
-    `I am your zero-token Recipe Bot for ${targetRecipe.name} (${targetServings} ${targetServings === 1 ? 'person' : 'persons'}). Try commands like:\n` +
-    `• "Start" / "Next step" / "Previous" / "Repeat" / "Step 3"\n` +
-    `• "Cook for 6 persons" (recalculates every ingredient & step)\n` +
-    `• "Read ingredients" or "What is missing?"\n` +
-    `• "Nutrition" or "How long does it take?"\n` +
-    `• "Cook Gutti Vankaya Kura" (switches to any of the 60 dishes)`;
+  const helpMsg = isTe
+    ? `నేను ${targetMeta.name} (${personsText}) కోసం మీ వంట బాట్‌ని. ఇలా అడగండి:\n` +
+      `• "ప్రారంభించు" / "తర్వాత" / "మళ్ళీ చెప్పు"\n` +
+      `• "6 మందికి వండు" (కొలతలు మారుస్తాయి)\n` +
+      `• "పదార్థాలు" లేదా "లేనివి"\n` +
+      `• "పోషకాలు" లేదా "సమయం"`
+    : `I am your zero-token Recipe Bot for ${targetRecipe.name} (${personsText}). Try commands like:\n` +
+      `• "Start" / "Next step" / "Previous" / "Repeat" / "Step 3"\n` +
+      `• "Cook for 6 persons" (recalculates every ingredient & step)\n` +
+      `• "Read ingredients" or "What is missing?"\n` +
+      `• "Nutrition" or "How long does it take?"\n` +
+      `• "Cook Gutti Vankaya Kura" (switches to any recipe)`;
 
   return {
     reply: helpMsg,
-    spokenText: `I am your recipe bot for ${targetRecipe.name}. You can ask for Start, Next step, Repeat, Read ingredients, Nutrition, or say Cook for 6 persons to scale quantities.`,
+    spokenText: isTe
+      ? `నేను ${targetMeta.name} కోసం మీ వంట బాట్‌ని. ప్రారంభించు, తర్వాత, పదార్థాలు లేదా పోషకాలు అని అడగండి.`
+      : `I am your recipe bot for ${targetRecipe.name}. You can ask for Start, Next step, Repeat, Read ingredients, Nutrition, or say Cook for 6 persons to scale quantities.`,
   };
 }
 
@@ -414,6 +509,7 @@ export interface StudioVoiceOption {
 
 export const STUDIO_VOICES: StudioVoiceOption[] = [
   { id: 'studio:en-IN', lang: 'en-IN', label: 'Ananya · Indian English', accent: 'Warm & Natural' },
+  { id: 'studio:te', lang: 'te', label: 'లక్ష్మి · తెలుగు (Telugu)', accent: 'Natural Telugu' },
   { id: 'studio:en-GB', lang: 'en-GB', label: 'Clara · British English', accent: 'Clear Studio' },
   { id: 'studio:en-US', lang: 'en-US', label: 'Maya · US English', accent: 'Smooth Studio' },
   { id: 'studio:en-AU', lang: 'en-AU', label: 'Chloe · Australian English', accent: 'Friendly Studio' },
@@ -442,6 +538,23 @@ export function saveVoiceId(voiceId: string): void {
 }
 
 export function formatTextForSpeech(raw: string): string {
+  const hasTelugu = /[\u0C00-\u0C7F]/.test(raw);
+  if (hasTelugu) {
+    return raw
+      .replace(/[•*_`#]/g, '')
+      .replace(/(\d+)\s*½/g, '$1న్నర')
+      .replace(/½/g, 'అర')
+      .replace(/¼/g, 'పావు')
+      .replace(/¾/g, 'ముప్పావు')
+      .replace(/⅓/g, 'మూడో వంతు')
+      .replace(/⅔/g, 'రెండు వంతులు')
+      .replace(/గ్రా\./g, 'గ్రాములు')
+      .replace(/మి\.లీ\./g, 'మిల్లీలీటర్లు')
+      .replace(/నిమి\./g, 'నిమిషాలు')
+      .replace(/సెక\./g, 'సెకన్లు')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   return raw
     .replace(/[•*_`#]/g, '')
     .replace(/(\d+)\s*½/g, '$1 and a half')

@@ -116,7 +116,7 @@ app.post('/api/account/orders', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // ==================== Natural Voice TTS Route (Zero Tokens) ====================
-const ALLOWED_TTS_LANGS = new Set(['en-IN', 'en-GB', 'en-US', 'en-AU', 'en-IE', 'en-ZA']);
+const ALLOWED_TTS_LANGS = new Set(['en-IN', 'en-GB', 'en-US', 'en-AU', 'en-IE', 'en-ZA', 'te']);
 const ttsCache = new Map<string, Buffer>();
 const MAX_TTS_CACHE = 120;
 

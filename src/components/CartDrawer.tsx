@@ -1,6 +1,8 @@
 import { Minus, Plus, ShoppingBag, Trash2, Truck, X } from 'lucide-react';
 import type { CartItem } from '../types';
 import { formatINR } from '../utils/scaling';
+import { useLanguage } from '../context/LanguageContext';
+import { UI_TEXT } from '../i18n/translations';
 
 interface CartDrawerProps {
   open: boolean;
@@ -24,6 +26,9 @@ export function CartDrawer({
   onClearCart,
   onProceedToCheckout,
 }: CartDrawerProps) {
+  const { lang } = useLanguage();
+  const t = UI_TEXT[lang];
+
   if (!open) return null;
 
   const kits = items.filter((i) => i.kind === 'meal-kit');
@@ -50,9 +55,7 @@ export function CartDrawer({
               className="flex items-start justify-between gap-3 bg-[#FAFAF9] border border-[#E5E2DC] rounded-xl p-3"
             >
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#1C1510] leading-snug">
-                  {item.name}
-                </p>
+                <p className="text-sm font-semibold text-[#1C1510] leading-snug">{item.name}</p>
                 <p className="text-xs text-[#63584F] mt-0.5">{item.subtitle}</p>
                 <div className="flex items-center gap-3 mt-2">
                   <div className="inline-flex items-center gap-1 bg-white border border-[#E5E2DC] rounded-lg p-0.5">
@@ -84,7 +87,7 @@ export function CartDrawer({
                     className="text-xs text-[#8A7E74] hover:text-[#C84B14] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove</span>
+                    <span>{t.removeWord}</span>
                   </button>
                 </div>
               </div>
@@ -95,7 +98,7 @@ export function CartDrawer({
                 </p>
                 {item.quantity > 1 && (
                   <p className="text-[11px] text-[#63584F]">
-                    {formatINR(item.unitPrice)} each
+                    {formatINR(item.unitPrice)} {t.eachWord}
                   </p>
                 )}
               </div>
@@ -119,9 +122,7 @@ export function CartDrawer({
         <div className="px-6 py-4 border-b border-[#E5E2DC] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-[#C84B14]" />
-            <h2 className="font-display text-xl font-semibold text-[#1C1510]">
-              Your Basket
-            </h2>
+            <h2 className="font-display text-xl font-semibold text-[#1C1510]">{t.yourBasket}</h2>
           </div>
           <div className="flex items-center gap-2">
             {items.length > 0 && (
@@ -130,7 +131,7 @@ export function CartDrawer({
                 onClick={onClearCart}
                 className="text-xs text-[#63584F] hover:text-[#C84B14] px-2 py-1 cursor-pointer"
               >
-                Clear
+                {t.clearWord}
               </button>
             )}
             <button
@@ -150,16 +151,14 @@ export function CartDrawer({
             <div className="flex items-center gap-2 text-xs text-[#1C1510]">
               <Truck className="w-4 h-4 text-[#2E5E36] shrink-0" />
               {remainingForFree === 0 ? (
-                <span className="font-medium text-[#2E5E36]">
-                  Free Express Doorstep Delivery unlocked
-                </span>
+                <span className="font-medium text-[#2E5E36]">{t.freeDeliveryUnlocked}</span>
               ) : (
                 <span>
-                  Add{' '}
+                  {t.addMoreForFreePrefix}{' '}
                   <strong className="font-mono tabular-nums">
                     {formatINR(remainingForFree)}
                   </strong>{' '}
-                  more for free doorstep delivery
+                  {t.addMoreForFreeSuffix}
                 </span>
               )}
             </div>
@@ -178,17 +177,14 @@ export function CartDrawer({
             <div className="h-full flex flex-col items-center justify-center text-center space-y-3 py-12">
               <ShoppingBag className="w-10 h-10 text-[#CFCAC2]" />
               <h3 className="font-display text-lg font-semibold text-[#1C1510]">
-                Your basket is empty
+                {t.basketEmptyTitle}
               </h3>
-              <p className="text-sm text-[#63584F] max-w-xs">
-                Open any Andhra or Telangana recipe to add missing ingredients or a pre-portioned
-                meal kit.
-              </p>
+              <p className="text-sm text-[#63584F] max-w-xs">{t.basketEmptySub}</p>
             </div>
           ) : (
             <>
-              {renderGroup('Pre-Portioned Meal Kits', kits)}
-              {renderGroup('Individual Pantry & Fresh Items', ingredients)}
+              {renderGroup(t.groupMealKits, kits)}
+              {renderGroup(t.groupPantryItems, ingredients)}
             </>
           )}
         </div>
@@ -198,23 +194,23 @@ export function CartDrawer({
           <div className="px-6 py-5 border-t border-[#E5E2DC] bg-white space-y-4">
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-[#63584F]">
-                <span>Items subtotal</span>
+                <span>{t.itemsSubtotal}</span>
                 <span className="font-mono tabular-nums text-[#1C1510]">
                   {formatINR(subtotal)}
                 </span>
               </div>
               <div className="flex justify-between text-[#63584F]">
-                <span>Doorstep delivery</span>
+                <span>{t.doorstepDelivery}</span>
                 <span className="font-mono tabular-nums text-[#2E5E36] font-medium">
-                  {deliveryFee === 0 ? 'Free' : formatINR(deliveryFee)}
+                  {deliveryFee === 0 ? t.freeWord : formatINR(deliveryFee)}
                 </span>
               </div>
               <div className="flex justify-between text-[#63584F]">
-                <span>Estimated GST (5%)</span>
+                <span>{t.estimatedGst}</span>
                 <span className="font-mono tabular-nums text-[#1C1510]">{formatINR(tax)}</span>
               </div>
               <div className="flex justify-between text-base font-semibold text-[#1C1510] pt-2 border-t border-[#F3F2EE]">
-                <span>Total Payable</span>
+                <span>{t.totalPayable}</span>
                 <span className="font-mono tabular-nums">{formatINR(total)}</span>
               </div>
             </div>
@@ -224,7 +220,7 @@ export function CartDrawer({
               onClick={onProceedToCheckout}
               className="w-full py-3 text-sm font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-xl transition-colors cursor-pointer"
             >
-              Proceed to Checkout · {formatINR(total)}
+              {t.proceedToCheckout} · {formatINR(total)}
             </button>
           </div>
         )}

@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import type { Recipe } from '../types';
 import { ALL_RECIPES } from '../data/recipes';
-import { getScaledSteps } from '../utils/scaling';
 import {
   getSavedVoiceId,
   getStepTiming,
@@ -18,6 +17,9 @@ import {
   speakRecipeText,
   stopAllRecipeSpeech,
 } from '../utils/recipeBot';
+import { useLanguage } from '../context/LanguageContext';
+import { UI_TEXT, localizePersons, localizeStepTimingLabel } from '../i18n/translations';
+import { getLocalizedRecipeMeta, getLocalizedScaledSteps } from '../i18n/recipeTelugu';
 import { TimedRecipeBotPlayer } from './TimedRecipeBotPlayer';
 
 interface VoiceChefViewProps {
@@ -36,7 +38,7 @@ interface BotMessage {
   spokenText?: string;
 }
 
-const QUICK_COMMANDS = [
+const QUICK_COMMANDS_EN = [
   'Start',
   'Next step',
   'Repeat',
@@ -44,6 +46,16 @@ const QUICK_COMMANDS = [
   'What is missing?',
   'Nutrition',
   'Cook for 6 persons',
+];
+
+const QUICK_COMMANDS_TE = [
+  'ప్రారంభించు',
+  'తర్వాత',
+  'మళ్ళీ చెప్పు',
+  'పదార్థాలు',
+  'లేనివి',
+  'పోషకాలు',
+  '6 మందికి వండు',
 ];
 
 export function VoiceChefView({
@@ -54,17 +66,31 @@ export function VoiceChefView({
   onChangeServings,
   onOpenRecipeDetail,
 }: VoiceChefViewProps) {
-  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() => getSavedVoiceId());
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+  const activeMeta = useMemo(
+    () => getLocalizedRecipeMeta(selectedRecipe, lang),
+    [selectedRecipe, lang]
+  );
+
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(() =>
+    lang === 'te' ? 'studio:te' : getSavedVoiceId()
+  );
   const [activeStep, setActiveStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [externalStartTrigger, setExternalStartTrigger] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [messages, setMessages] = useState<BotMessage[]>([
+  const buildWelcomeText = (recipeName: string, count: number, language: 'en' | 'te') =>
+    language === 'te'
+      ? `నమస్కారం! వాయిస్ ఎంచుకుని "వాయిస్ వినండి" నొక్కండి, ఆపై ${recipeName} (${localizePersons(count, 'te')}) వండటానికి "ప్రారంభించు" నొక్కండి. ప్రతి దశను దాని వంట సమయానికి తగ్గట్టుగా చెబుతాను. పదార్థాలు, లేనివి, పోషకాలు లేదా "6 మందికి వండు" అని కూడా అడగవచ్చు.`
+      : `Namaskaram! Pick a voice and click Try Voice to preview, then press Start whenever you are ready to cook ${recipeName} for ${localizePersons(count, 'en')}. I will speak each step according to its cooking timer. You can also ask me for ingredients, missing items, nutrition, or type "Cook for 6 persons" to scale quantities.`;
+
+  const [messages, setMessages] = useState<BotMessage[]>(() => [
     {
       id: 'welcome',
       role: 'bot',
-      text: `Namaskaram! Pick a voice and click Try Voice to preview, then press Start whenever you are ready to cook ${selectedRecipe.name} for ${servings} ${servings === 1 ? 'person' : 'persons'}. I will speak Step 1, wait for its cooking timer, and then speak each next step right on time. You can also ask me for ingredients, missing items, nutrition, or type "Cook for 6 persons" to scale quantities.`,
+      text: buildWelcomeText(activeMeta.name, servings, lang),
     },
   ]);
   const [input, setInput] = useState('');
@@ -74,9 +100,24 @@ export function VoiceChefView({
   selectedVoiceRef.current = selectedVoiceId;
 
   const scaledSteps = useMemo(
-    () => getScaledSteps(selectedRecipe, servings),
-    [selectedRecipe, servings]
+    () => getLocalizedScaledSteps(selectedRecipe, servings, lang),
+    [selectedRecipe, servings, lang]
   );
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].id === 'welcome') {
+        return [
+          {
+            id: 'welcome',
+            role: 'bot',
+            text: buildWelcomeText(activeMeta.name, servings, lang),
+          },
+        ];
+      }
+      return prev;
+    });
+  }, [lang, activeMeta.name, servings]);
 
   useEffect(() => {
     return () => {
@@ -128,6 +169,7 @@ export function VoiceChefView({
       servings,
       activeStep,
       ownedPantryIds,
+      lang,
     });
 
     if (result.switchRecipe) {
@@ -154,6 +196,8 @@ export function VoiceChefView({
     setMessages((prev) => [...prev, userMsg, botMsg]);
   };
 
+  const quickCommands = isTelugu ? QUICK_COMMANDS_TE : QUICK_COMMANDS_EN;
+
   return (
     <div className="space-y-6">
       {/* Recipe Bot Header */}
@@ -164,15 +208,11 @@ export function VoiceChefView({
           </div>
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1C1510]">
-              Recipe Bot · Timed Step-by-Step Guide
+              {t.botPageTitle}
             </h1>
-            <p className="text-sm text-[#63584F] mt-0.5">
-              Press Start to begin cooking — the bot calculates quantities per person and speaks
-              each step according to its cooking timer, never all at once.
-            </p>
+            <p className="text-sm text-[#63584F] mt-0.5">{t.botPageSubtitle}</p>
           </div>
         </div>
-
       </div>
 
       {/* Main Split: Left Timed Start Bot & Step Schedule, Right Command Bot */}
@@ -182,7 +222,7 @@ export function VoiceChefView({
           <div className="bg-white border border-[#E5E2DC] rounded-2xl p-5 space-y-3">
             <div>
               <label className="block text-xs font-medium text-[#63584F] mb-1">
-                Active Dish (60 Fixed Recipes)
+                {t.activeDishLabel}
               </label>
               <select
                 value={selectedRecipe.id}
@@ -192,26 +232,32 @@ export function VoiceChefView({
                 }}
                 className="w-full px-3 py-2.5 text-sm font-medium bg-[#FAFAF9] border border-[#E5E2DC] rounded-lg text-[#1C1510] focus:outline-none focus:border-[#C84B14]"
               >
-                <optgroup label="Andhra Recipes (30)">
-                  {ALL_RECIPES.filter((r) => r.region === 'Andhra').map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.number}. {r.name} {r.subtitle ? `(${r.subtitle})` : ''}
-                    </option>
-                  ))}
+                <optgroup label={t.andhraRecipesGroup}>
+                  {ALL_RECIPES.filter((r) => r.region === 'Andhra').map((r) => {
+                    const rm = getLocalizedRecipeMeta(r, lang);
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {r.number}. {rm.name} {rm.subtitle ? `(${rm.subtitle})` : ''}
+                      </option>
+                    );
+                  })}
                 </optgroup>
-                <optgroup label="Telangana Recipes (30)">
-                  {ALL_RECIPES.filter((r) => r.region === 'Telangana').map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.number}. {r.name} {r.subtitle ? `(${r.subtitle})` : ''}
-                    </option>
-                  ))}
+                <optgroup label={t.telanganaRecipesGroup}>
+                  {ALL_RECIPES.filter((r) => r.region === 'Telangana').map((r) => {
+                    const rm = getLocalizedRecipeMeta(r, lang);
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {r.number}. {rm.name} {rm.subtitle ? `(${rm.subtitle})` : ''}
+                      </option>
+                    );
+                  })}
                 </optgroup>
               </select>
             </div>
 
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#63584F] font-medium">Cooking for:</span>
+                <span className="text-[#63584F] font-medium">{t.cookingForLabel}</span>
                 <div className="inline-flex items-center gap-1 bg-[#FAFAF9] border border-[#E5E2DC] rounded-lg p-1">
                   <button
                     type="button"
@@ -222,7 +268,7 @@ export function VoiceChefView({
                     <Minus className="w-3 h-3" />
                   </button>
                   <span className="font-mono tabular-nums font-semibold px-2 text-[#1C1510]">
-                    {servings} {servings === 1 ? 'person' : 'persons'}
+                    {localizePersons(servings, lang)}
                   </span>
                   <button
                     type="button"
@@ -240,7 +286,7 @@ export function VoiceChefView({
                 onClick={() => onOpenRecipeDetail(selectedRecipe, servings)}
                 className="text-xs font-semibold text-[#C84B14] hover:underline cursor-pointer"
               >
-                Open Nutrition &amp; Buy
+                {t.openNutritionBuy}
               </button>
             </div>
           </div>
@@ -266,11 +312,11 @@ export function VoiceChefView({
           <div className="bg-white border border-[#E5E2DC] rounded-2xl p-5 space-y-2.5">
             <div className="flex items-center justify-between pb-2 border-b border-[#E5E2DC]">
               <h2 className="font-display text-base font-semibold text-[#1C1510]">
-                Step Schedule ({scaledSteps.length} steps)
+                {t.stepSchedule} ({scaledSteps.length} {t.stepsWord})
               </h2>
               <div className="flex items-center gap-3 text-xs">
                 <span className="font-mono tabular-nums text-[#63584F]">
-                  {completedSteps.size}/{scaledSteps.length} done
+                  {completedSteps.size}/{scaledSteps.length} {t.doneWord}
                 </span>
                 {completedSteps.size > 0 && (
                   <button
@@ -281,7 +327,7 @@ export function VoiceChefView({
                     }}
                     className="font-semibold text-[#C84B14] hover:underline cursor-pointer"
                   >
-                    Reset
+                    {t.resetWord}
                   </button>
                 )}
               </div>
@@ -315,7 +361,7 @@ export function VoiceChefView({
                       <span className={isDone ? 'line-through text-[#8A7E74]' : ''}>{step}</span>
                     </div>
                     <span className="font-mono tabular-nums text-[11px] text-[#63584F] whitespace-nowrap shrink-0">
-                      {timing.label}
+                      {localizeStepTimingLabel(timing.label, lang)}
                     </span>
                   </button>
                 );
@@ -328,11 +374,9 @@ export function VoiceChefView({
         <section className="lg:col-span-6 bg-white border border-[#E5E2DC] rounded-2xl flex flex-col h-[690px] overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E5E2DC]">
             <h2 className="font-display text-lg font-semibold text-[#1C1510]">
-              Quick Command Bot
+              {t.quickCommandBot}
             </h2>
-            <p className="text-xs text-[#63584F]">
-              Ask for scaled ingredients, missing items, nutrition, or switch dishes anytime
-            </p>
+            <p className="text-xs text-[#63584F]">{t.quickCommandSub}</p>
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#FAFAF9]">
@@ -364,12 +408,12 @@ export function VoiceChefView({
                           {isSpeakingThis ? (
                             <>
                               <Pause className="w-3.5 h-3.5" />
-                              <span>Stop audio</span>
+                              <span>{t.stopAudioBtn}</span>
                             </>
                           ) : (
                             <>
                               <Volume2 className="w-3.5 h-3.5" />
-                              <span>Speak</span>
+                              <span>{t.speakBtn}</span>
                             </>
                           )}
                         </button>
@@ -384,7 +428,7 @@ export function VoiceChefView({
 
           <div className="p-4 border-t border-[#E5E2DC] bg-white space-y-3">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {QUICK_COMMANDS.map((cmd) => (
+              {quickCommands.map((cmd) => (
                 <button
                   key={cmd}
                   type="button"
@@ -407,7 +451,7 @@ export function VoiceChefView({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder='Type "Start", "Cook for 6 persons", "Read ingredients", "Nutrition"...'
+                placeholder={t.botInputPlaceholder}
                 className="flex-1 px-4 py-2.5 text-sm bg-[#FAFAF9] border border-[#E5E2DC] rounded-xl text-[#1C1510] placeholder:text-[#8A7E74] focus:outline-none focus:border-[#C84B14] focus:bg-white"
               />
               <button
@@ -416,7 +460,7 @@ export function VoiceChefView({
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] disabled:opacity-40 rounded-xl transition-colors cursor-pointer"
               >
                 <Send className="w-4 h-4" />
-                <span>Send</span>
+                <span>{t.sendBtn}</span>
               </button>
             </form>
           </div>

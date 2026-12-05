@@ -23,6 +23,9 @@ import {
   speakRecipeText,
   stopAllRecipeSpeech,
 } from '../utils/recipeBot';
+import { useLanguage } from '../context/LanguageContext';
+import { UI_TEXT, localizePersons, localizeStepTimingLabel } from '../i18n/translations';
+import { getLocalizedRecipeMeta } from '../i18n/recipeTelugu';
 
 interface TimedRecipeBotPlayerProps {
   recipe: Recipe;
@@ -53,6 +56,10 @@ export function TimedRecipeBotPlayer({
   onChangeVoiceId,
   externalStartTrigger,
 }: TimedRecipeBotPlayerProps) {
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+  const meta = getLocalizedRecipeMeta(recipe, lang);
+
   const [runState, setRunState] = useState<BotRunState>('idle');
   const [pacingMode, setPacingMode] = useState<'kitchen' | 'preview'>('kitchen');
   const [speechRate, setSpeechRate] = useState<number>(1.0);
@@ -60,7 +67,9 @@ export function TimedRecipeBotPlayer({
   const [stepTotalSeconds, setStepTotalSeconds] = useState<number>(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
-  const [internalVoiceId, setInternalVoiceId] = useState<string>(() => getSavedVoiceId());
+  const [internalVoiceId, setInternalVoiceId] = useState<string>(() =>
+    lang === 'te' ? 'studio:te' : getSavedVoiceId()
+  );
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isTestingVoice, setIsTestingVoice] = useState<boolean>(false);
 
@@ -78,6 +87,20 @@ export function TimedRecipeBotPlayer({
   stepsRef.current = scaledSteps;
   const stepIndexRef = useRef(activeStepIndex);
   stepIndexRef.current = activeStepIndex;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  // Automatically pair Telugu Studio Voice when switching to Telugu mode and English Studio Voice when switching back
+  useEffect(() => {
+    const nextVoice = lang === 'te' ? 'studio:te' : getSavedVoiceId() === 'studio:te' ? 'studio:en-IN' : getSavedVoiceId();
+    if (onChangeVoiceId) {
+      onChangeVoiceId(nextVoice);
+    } else {
+      setInternalVoiceId(nextVoice);
+    }
+    voiceIdRef.current = nextVoice;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
 
   // Load ranked device voices as additional options to try
   useEffect(() => {
@@ -103,7 +126,6 @@ export function TimedRecipeBotPlayer({
     } else {
       setInternalVoiceId(nextId);
     }
-    // If actively speaking a step, replay that step immediately with the newly selected voice
     if (runStateRef.current === 'speaking') {
       voiceIdRef.current = nextId;
       void runStep(stepIndexRef.current);
@@ -116,13 +138,14 @@ export function TimedRecipeBotPlayer({
       setIsTestingVoice(false);
       return;
     }
-    // Pause active session cleanly if user tests a voice mid-cook
     if (runStateRef.current === 'speaking') {
       setRunState('paused');
     }
     setIsTestingVoice(true);
     setVoiceError(null);
-    const sampleLine = `Namaskaram! I am ready to guide you step by step through ${recipe.name}. Press Start whenever your stove is ready.`;
+    const sampleLine = isTelugu
+      ? `నమస్కారం! ${meta.name} వంటకాన్ని దశలవారీగా మీకు చెప్పడానికి నేను సిద్ధంగా ఉన్నాను. స్టవ్ సిద్ధమైనప్పుడు ప్రారంభించు నొక్కండి.`
+      : `Namaskaram! I am ready to guide you step by step through ${recipe.name}. Press Start whenever your stove is ready.`;
     void speakRecipeText({
       text: sampleLine,
       voiceId: voiceIdRef.current,
@@ -133,7 +156,6 @@ export function TimedRecipeBotPlayer({
     });
   };
 
-  // Compute duration for any given step index
   const computeSecondsForStep = (idx: number): number => {
     const stepText = stepsRef.current[idx] ?? '';
     if (pacingModeRef.current === 'preview') {
@@ -142,7 +164,6 @@ export function TimedRecipeBotPlayer({
     return getStepTiming(stepText).seconds;
   };
 
-  // Stop cleanly when recipe changes or unmounts
   useEffect(() => {
     stopAllRecipeSpeech();
     setRunState('idle');
@@ -155,7 +176,6 @@ export function TimedRecipeBotPlayer({
     };
   }, [recipe.id]);
 
-  // Speak a single step, then start its timed wait countdown before advancing
   const runStep = async (idx: number) => {
     const steps = stepsRef.current;
     if (idx < 0 || idx >= steps.length) {
@@ -174,19 +194,40 @@ export function TimedRecipeBotPlayer({
     const timing = getStepTiming(stepText);
     const waitDuration = computeSecondsForStep(idx);
     const isLast = idx === steps.length - 1;
+    const useTe = langRef.current === 'te';
 
     setStepTotalSeconds(waitDuration);
     setSecondsLeft(waitDuration);
     setRunState('speaking');
 
-    const leadIn = idx === 0 ? 'First, ' : isLast ? 'Finally, ' : 'Next, ';
-    const timeNote = isLast
-      ? 'Your dish is ready to serve.'
-      : pacingModeRef.current === 'preview'
-        ? 'Next in 10 seconds.'
-        : timing.isLongSoak
-          ? `This needs ${timing.label.toLowerCase()}. Press Next when ready.`
-          : `Waiting ${timing.label}.`;
+    const leadIn = useTe
+      ? idx === 0
+        ? 'మొదట, '
+        : isLast
+          ? 'చివరగా, '
+          : 'తర్వాత, '
+      : idx === 0
+        ? 'First, '
+        : isLast
+          ? 'Finally, '
+          : 'Next, ';
+
+    const localizedTiming = localizeStepTimingLabel(timing.label, langRef.current);
+    const timeNote = useTe
+      ? isLast
+        ? 'మీ వంటకం వడ్డించడానికి సిద్ధంగా ఉంది.'
+        : pacingModeRef.current === 'preview'
+          ? '10 సెకన్లలో తర్వాతి దశ.'
+          : timing.isLongSoak
+            ? `${localizedTiming}. సిద్ధమైనప్పుడు తర్వాతి దశ నొక్కండి.`
+            : `${localizedTiming} వేచి ఉన్నాను.`
+      : isLast
+        ? 'Your dish is ready to serve.'
+        : pacingModeRef.current === 'preview'
+          ? 'Next in 10 seconds.'
+          : timing.isLongSoak
+            ? `This needs ${timing.label.toLowerCase()}. Press Next when ready.`
+            : `Waiting ${timing.label}.`;
 
     const spokenLine = `${leadIn}${stepText} ${timeNote}`;
 
@@ -223,7 +264,11 @@ export function TimedRecipeBotPlayer({
     });
 
     if (!ok && runStateRef.current === 'speaking') {
-      setVoiceError('Audio playback could not start; step countdown timer is still running.');
+      setVoiceError(
+        useTe
+          ? 'ఆడియో ప్రారంభం కాలేదు; కానీ వంట టైమర్ కొనసాగుతోంది.'
+          : 'Audio playback could not start; step countdown timer is still running.'
+      );
       if (isLast) {
         setRunState('finished');
       } else {
@@ -232,7 +277,6 @@ export function TimedRecipeBotPlayer({
     }
   };
 
-  // External start trigger (e.g., if user types "Start" in the bot console)
   useEffect(() => {
     if (externalStartTrigger && externalStartTrigger > 0) {
       onResetCompleted?.();
@@ -241,7 +285,6 @@ export function TimedRecipeBotPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalStartTrigger]);
 
-  // Countdown tick while waiting on the current step's cooking time
   useEffect(() => {
     if (runState !== 'waiting') return;
 
@@ -334,6 +377,13 @@ export function TimedRecipeBotPlayer({
   };
 
   const currentTiming = getStepTiming(scaledSteps[activeStepIndex] ?? '');
+  const currentTimingLabel =
+    pacingMode === 'preview'
+      ? isTelugu
+        ? '10 సెక.'
+        : '10 sec'
+      : localizeStepTimingLabel(currentTiming.label, lang);
+
   const progressPct =
     stepTotalSeconds > 0
       ? Math.min(100, Math.round(((stepTotalSeconds - secondsLeft) / stepTotalSeconds) * 100))
@@ -344,15 +394,13 @@ export function TimedRecipeBotPlayer({
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs text-[#D5C9BE] font-medium">
-            Timed Recipe Bot · Speaks One Step Per Cooking Timer
-          </p>
+          <p className="text-xs text-[#D5C9BE] font-medium">{t.timedBotHeader}</p>
           <h2 className="font-display text-xl font-semibold text-white mt-0.5 flex items-center gap-2.5">
             <span>
-              Step {activeStepIndex + 1} of {scaledSteps.length}
+              {t.stepWord} {activeStepIndex + 1} {t.ofWord} {scaledSteps.length}
             </span>
             <span className="font-mono tabular-nums text-xs font-medium text-[#FBD38D]">
-              · {pacingMode === 'preview' ? '10 sec' : currentTiming.label}
+              · {currentTimingLabel}
             </span>
           </h2>
         </div>
@@ -369,7 +417,7 @@ export function TimedRecipeBotPlayer({
                   : 'text-[#E5DDD5] hover:text-white'
               }`}
             >
-              Kitchen Time
+              {t.kitchenTime}
             </button>
             <button
               type="button"
@@ -380,7 +428,7 @@ export function TimedRecipeBotPlayer({
                   : 'text-[#E5DDD5] hover:text-white'
               }`}
             >
-              Quick (10s)
+              {t.quick10s}
             </button>
           </div>
 
@@ -411,14 +459,14 @@ export function TimedRecipeBotPlayer({
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white/6 border border-white/10 rounded-xl px-3.5 py-2.5">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <Headphones className="w-4 h-4 text-[#FBD38D] shrink-0" />
-          <span className="text-xs text-[#D5C9BE] font-medium shrink-0">Voice:</span>
+          <span className="text-xs text-[#D5C9BE] font-medium shrink-0">{t.voiceLabel}</span>
           <select
             aria-label="Choose recipe bot voice"
             value={activeVoiceId}
             onChange={(e) => handleSelectVoice(e.target.value)}
             className="min-w-0 flex-1 max-w-[300px] bg-[#2B221B] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white focus:outline-none focus:border-[#C84B14] cursor-pointer"
           >
-            <optgroup label="Natural Studio Voices (Recommended)">
+            <optgroup label={t.studioVoicesGroup}>
               {STUDIO_VOICES.map((sv) => (
                 <option key={sv.id} value={sv.id}>
                   {sv.label} — {sv.accent}
@@ -426,7 +474,7 @@ export function TimedRecipeBotPlayer({
               ))}
             </optgroup>
             {browserVoices.length > 0 && (
-              <optgroup label="Device Voices (More Accents & Male/Female)">
+              <optgroup label={t.deviceVoicesGroup}>
                 {browserVoices.map((bv, idx) => (
                   <option key={`browser:${bv.voiceURI}:${idx}`} value={`browser:${bv.voiceURI}`}>
                     {bv.name} ({bv.lang})
@@ -445,12 +493,12 @@ export function TimedRecipeBotPlayer({
           {isTestingVoice ? (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FBD38D]" />
-              <span>Stop Preview</span>
+              <span>{t.stopPreview}</span>
             </>
           ) : (
             <>
               <Volume2 className="w-3.5 h-3.5 text-[#FBD38D]" />
-              <span>Try Voice</span>
+              <span>{t.tryVoice}</span>
             </>
           )}
         </button>
@@ -465,18 +513,18 @@ export function TimedRecipeBotPlayer({
         {/* Live Status & Step Countdown Progress */}
         {runState === 'idle' && (
           <p className="text-xs text-[#D5C9BE]">
-            Pick any voice above and click <strong className="text-white">Try Voice</strong> to
-            preview, then press <strong className="text-white">Start</strong>. The bot will speak
-            Step {activeStepIndex + 1}, wait for its cooking time (
-            {pacingMode === 'preview' ? '10 sec' : currentTiming.label}), and then automatically
-            speak the next step.
+            {t.idleHint1} <strong className="text-white">{t.tryVoice}</strong> {t.idleHint2}{' '}
+            <strong className="text-white">{t.startBtn}</strong>. {t.idleHint3}{' '}
+            {t.stepWord} {activeStepIndex + 1}, {t.idleHint4} ({currentTimingLabel}), {t.idleHint5}
           </p>
         )}
 
         {runState === 'speaking' && (
           <div className="flex items-center gap-2 text-xs text-[#FBD38D] font-medium">
             <Volume2 className="w-4 h-4 shrink-0" />
-            <span>Speaking Step {activeStepIndex + 1} aloud…</span>
+            <span>
+              {t.stepWord} {activeStepIndex + 1} · {t.speakingAloud}
+            </span>
           </div>
         )}
 
@@ -486,14 +534,16 @@ export function TimedRecipeBotPlayer({
               <span className="inline-flex items-center gap-1.5 text-[#FBD38D] font-medium">
                 <Clock className="w-3.5 h-3.5" />
                 {runState === 'paused' ? (
-                  <span>Paused · {formatCountdown(secondsLeft)} remaining</span>
+                  <span>
+                    {t.pausedWord} · {formatCountdown(secondsLeft)} {t.pausedRemaining}
+                  </span>
                 ) : (
                   <span>
-                    Cooking timer:{' '}
+                    {t.cookingTimer}{' '}
                     <strong className="font-mono tabular-nums">
                       {formatCountdown(secondsLeft)}
                     </strong>{' '}
-                    until Step {activeStepIndex + 2}
+                    ({t.untilStep} {activeStepIndex + 2})
                   </span>
                 )}
               </span>
@@ -529,8 +579,7 @@ export function TimedRecipeBotPlayer({
           <div className="flex items-center gap-2 text-xs text-[#68D391] font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
-              All {scaledSteps.length} steps complete for {recipe.name} ({servings}{' '}
-              {servings === 1 ? 'person' : 'persons'}). Ready to serve!
+              {t.allStepsComplete} {meta.name} ({localizePersons(servings, lang)}). {t.readyToServe}
             </span>
           </div>
         )}
@@ -550,7 +599,9 @@ export function TimedRecipeBotPlayer({
               className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold bg-[#C84B14] hover:bg-[#AD3E0E] text-white rounded-lg transition-colors cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>{runState === 'finished' || allStepsMarkedDone ? 'Start Again' : 'Start'}</span>
+              <span>
+                {runState === 'finished' || allStepsMarkedDone ? t.startAgainBtn : t.startBtn}
+              </span>
             </button>
           ) : (
             <>
@@ -571,7 +622,7 @@ export function TimedRecipeBotPlayer({
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C84B14] hover:bg-[#AD3E0E] text-white rounded-lg transition-colors cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  <span>Resume</span>
+                  <span>{t.resumeBtn}</span>
                 </button>
               ) : (
                 <button
@@ -580,18 +631,18 @@ export function TimedRecipeBotPlayer({
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#C84B14] hover:bg-[#AD3E0E] text-white rounded-lg transition-colors cursor-pointer"
                 >
                   <Pause className="w-4 h-4" />
-                  <span>Pause</span>
+                  <span>{t.pauseBtn}</span>
                 </button>
               )}
 
               <button
                 type="button"
-                title="Repeat current step"
+                title={t.repeatBtn}
                 onClick={() => void runStep(activeStepIndex)}
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Repeat</span>
+                <span>{t.repeatBtn}</span>
               </button>
 
               {activeStepIndex < scaledSteps.length - 1 && (
@@ -600,19 +651,19 @@ export function TimedRecipeBotPlayer({
                   onClick={handleNextNow}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-lg bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
                 >
-                  <span>Next Step Now</span>
+                  <span>{t.nextStepNowBtn}</span>
                   <SkipForward className="w-3.5 h-3.5" />
                 </button>
               )}
 
               <button
                 type="button"
-                title="Stop bot"
+                title={t.stopBtn}
                 onClick={handleStop}
                 className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-[#D5C9BE] hover:text-white rounded-lg bg-white/5 hover:bg-white/15 transition-colors cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5" />
-                <span>Stop</span>
+                <span>{t.stopBtn}</span>
               </button>
             </>
           )}

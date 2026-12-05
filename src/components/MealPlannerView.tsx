@@ -25,6 +25,19 @@ import {
   formatINR,
   getMealKitPrice,
 } from '../utils/scaling';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  UI_TEXT,
+  localizeCategory,
+  localizeDay,
+  localizeMealSlot,
+  localizeRegion,
+} from '../i18n/translations';
+import {
+  getLocalizedPantryItem,
+  getLocalizedRecipeMeta,
+  matchesRecipeSearch,
+} from '../i18n/recipeTelugu';
 
 interface MealPlannerViewProps {
   mealPlan: WeeklyMealPlan;
@@ -63,6 +76,9 @@ export function MealPlannerView({
   onAddItemsToCart,
   onDirectBuyItems,
 }: MealPlannerViewProps) {
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+
   const [pickerTarget, setPickerTarget] = useState<{
     day: DayOfWeek;
     slot: MealSlot;
@@ -129,7 +145,7 @@ export function MealPlannerView({
 
     return Array.from(map.values())
       .map((entry) => {
-        const pantry = PANTRY_MAP[entry.pantryId];
+        const pantry = getLocalizedPantryItem(PANTRY_MAP[entry.pantryId], lang);
         return {
           ...entry,
           pantry,
@@ -137,7 +153,7 @@ export function MealPlannerView({
         };
       })
       .sort((a, b) => Number(a.owned) - Number(b.owned) || a.pantry.name.localeCompare(b.pantry.name));
-  }, [plannedEntries, ownedPantryIds]);
+  }, [plannedEntries, ownedPantryIds, lang]);
 
   const missingWeeklyCartItems = useMemo<CartItem[]>(() => {
     return consolidatedIngredients
@@ -160,19 +176,24 @@ export function MealPlannerView({
   );
 
   const weeklyMealKitItems = useMemo<CartItem[]>(() => {
-    return plannedEntries.map(({ recipe, servings }) => ({
-      key: `kit:${recipe.id}:${servings}`,
-      kind: 'meal-kit',
-      id: recipe.id,
-      name: `${recipe.name} Meal Kit`,
-      subtitle: `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
-      unitPrice: getMealKitPrice(recipe, servings),
-      quantity: 1,
-      servings,
-      region: recipe.region,
-      category: recipe.category,
-    }));
-  }, [plannedEntries]);
+    return plannedEntries.map(({ recipe, servings }) => {
+      const meta = getLocalizedRecipeMeta(recipe, lang);
+      return {
+        key: `kit:${recipe.id}:${servings}`,
+        kind: 'meal-kit',
+        id: recipe.id,
+        name: `${meta.name} ${t.mealKitSuffix}`,
+        subtitle: isTelugu
+          ? `${servings} మందికి సరిపడా`
+          : `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
+        unitPrice: getMealKitPrice(recipe, servings),
+        quantity: 1,
+        servings,
+        region: recipe.region,
+        category: recipe.category,
+      };
+    });
+  }, [plannedEntries, lang, isTelugu, t.mealKitSuffix]);
 
   const weeklyKitsTotal = useMemo(
     () => weeklyMealKitItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0),
@@ -180,15 +201,8 @@ export function MealPlannerView({
   );
 
   const pickerRecipes = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (!q) return ALL_RECIPES;
-    return ALL_RECIPES.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        (r.subtitle || '').toLowerCase().includes(q) ||
-        r.region.toLowerCase().includes(q) ||
-        r.category.toLowerCase().includes(q)
-    );
+    if (!pickerSearch.trim()) return ALL_RECIPES;
+    return ALL_RECIPES.filter((r) => matchesRecipeSearch(r, pickerSearch));
   }, [pickerSearch]);
 
   return (
@@ -197,12 +211,9 @@ export function MealPlannerView({
       <div className="bg-white border border-[#E5E2DC] rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl font-semibold text-[#1C1510]">
-            Weekly Meal Planner
+            {t.plannerTitle}
           </h1>
-          <p className="text-sm text-[#63584F]">
-            Plan authentic Andhra &amp; Telangana meals across the week, track daily nutrition, and
-            buy only missing ingredients or ready-to-cook kits.
-          </p>
+          <p className="text-sm text-[#63584F]">{t.plannerSub}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -212,7 +223,7 @@ export function MealPlannerView({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-lg transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#C84B14]" />
-            <span>Load Curated Telugu Week</span>
+            <span>{t.loadCuratedWeek}</span>
           </button>
           {plannedEntries.length > 0 && (
             <button
@@ -221,7 +232,7 @@ export function MealPlannerView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#63584F] hover:text-[#C84B14] border border-[#E5E2DC] rounded-lg transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear</span>
+              <span>{t.clearWord}</span>
             </button>
           )}
         </div>
@@ -259,98 +270,103 @@ export function MealPlannerView({
             >
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between pb-2.5 border-b border-[#E5E2DC]">
-                  <h2 className="font-display text-lg font-semibold text-[#1C1510]">{day}</h2>
+                  <h2 className="font-display text-lg font-semibold text-[#1C1510]">
+                    {localizeDay(day, lang)}
+                  </h2>
                   <span className="font-mono tabular-nums text-xs text-[#63584F]">
-                    {dayNutrition.calories > 0 ? `${dayNutrition.calories} kcal/p` : 'Open'}
+                    {dayNutrition.calories > 0 ? `${dayNutrition.calories} kcal/p` : t.openWord}
                   </span>
                 </div>
 
                 <div className="space-y-2.5">
-                  {dayMeals.map(({ slot, entry, recipe }) => (
-                    <div
-                      key={slot}
-                      className="rounded-lg border border-[#F3F2EE] bg-[#FAFAF9] p-2.5"
-                    >
-                      <div className="flex items-center justify-between text-[11px] text-[#63584F] mb-1">
-                        <span className="font-medium">{slot}</span>
-                        {recipe && entry && (
+                  {dayMeals.map(({ slot, entry, recipe }) => {
+                    const recipeMeta = recipe ? getLocalizedRecipeMeta(recipe, lang) : null;
+                    return (
+                      <div
+                        key={slot}
+                        className="rounded-lg border border-[#F3F2EE] bg-[#FAFAF9] p-2.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px] text-[#63584F] mb-1">
+                          <span className="font-medium">{localizeMealSlot(slot, lang)}</span>
+                          {recipe && entry && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveMeal(day, slot)}
+                              aria-label={`Remove ${recipe.name}`}
+                              className="text-[#8A7E74] hover:text-[#C84B14] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {recipe && entry && recipeMeta ? (
+                          <div className="space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenRecipe(recipe, entry.servings)}
+                              className="block text-left text-sm font-semibold text-[#1C1510] hover:text-[#C84B14] transition-colors leading-snug cursor-pointer"
+                            >
+                              {recipeMeta.name}
+                            </button>
+                            <div className="flex items-center justify-between text-[11px] text-[#63584F] font-mono tabular-nums">
+                              <span>
+                                {recipe.nutrition.calories} kcal · {recipe.nutrition.protein}g P
+                              </span>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  aria-label="Decrease servings"
+                                  onClick={() =>
+                                    onAssignMeal(
+                                      day,
+                                      slot,
+                                      recipe.id,
+                                      Math.max(1, entry.servings - 1)
+                                    )
+                                  }
+                                  className="w-5 h-5 rounded bg-white border border-[#E5E2DC] flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="px-1 text-[#1C1510] font-semibold">
+                                  {entry.servings}p
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="Increase servings"
+                                  onClick={() =>
+                                    onAssignMeal(
+                                      day,
+                                      slot,
+                                      recipe.id,
+                                      Math.min(16, entry.servings + 1)
+                                    )
+                                  }
+                                  className="w-5 h-5 rounded bg-white border border-[#E5E2DC] flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => onRemoveMeal(day, slot)}
-                            aria-label={`Remove ${recipe.name} from ${day} ${slot}`}
-                            className="text-[#8A7E74] hover:text-[#C84B14] cursor-pointer"
+                            onClick={() => {
+                              setPickerTarget({ day, slot });
+                              setPickerSearch('');
+                              setPickerServings(4);
+                            }}
+                            className="w-full py-1.5 text-xs text-[#63584F] hover:text-[#C84B14] flex items-center justify-center gap-1 transition-colors cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{t.addDish}</span>
                           </button>
                         )}
                       </div>
-
-                      {recipe && entry ? (
-                        <div className="space-y-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenRecipe(recipe, entry.servings)}
-                            className="block text-left text-sm font-semibold text-[#1C1510] hover:text-[#C84B14] transition-colors leading-snug cursor-pointer"
-                          >
-                            {recipe.name}
-                          </button>
-                          <div className="flex items-center justify-between text-[11px] text-[#63584F] font-mono tabular-nums">
-                            <span>
-                              {recipe.nutrition.calories} kcal · {recipe.nutrition.protein}g P
-                            </span>
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                aria-label="Decrease servings"
-                                onClick={() =>
-                                  onAssignMeal(
-                                    day,
-                                    slot,
-                                    recipe.id,
-                                    Math.max(1, entry.servings - 1)
-                                  )
-                                }
-                                className="w-5 h-5 rounded bg-white border border-[#E5E2DC] flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="px-1 text-[#1C1510] font-semibold">
-                                {entry.servings}p
-                              </span>
-                              <button
-                                type="button"
-                                aria-label="Increase servings"
-                                onClick={() =>
-                                  onAssignMeal(
-                                    day,
-                                    slot,
-                                    recipe.id,
-                                    Math.min(16, entry.servings + 1)
-                                  )
-                                }
-                                className="w-5 h-5 rounded bg-white border border-[#E5E2DC] flex items-center justify-center hover:bg-[#F3F2EE] cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPickerTarget({ day, slot });
-                            setPickerSearch('');
-                            setPickerServings(4);
-                          }}
-                          className="w-full py-1.5 text-xs text-[#63584F] hover:text-[#C84B14] flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add dish</span>
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -386,12 +402,12 @@ export function MealPlannerView({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#E5E2DC]">
           <div>
             <h2 className="font-display text-2xl font-semibold text-[#1C1510]">
-              Weekly Consolidated Grocery &amp; Kit Checkout
+              {t.weeklyCheckoutTitle}
             </h2>
             <p className="text-sm text-[#63584F] mt-0.5">
               {plannedEntries.length === 0
-                ? 'Add dishes to your weekly calendar above to generate your consolidated ingredient checklist.'
-                : `${plannedEntries.length} planned meals · ${consolidatedIngredients.length} unique pantry items (${missingWeeklyCartItems.length} missing).`}
+                ? t.weeklyEmptyHint
+                : `${plannedEntries.length} ${t.plannedMealsWord} · ${consolidatedIngredients.length} ${t.uniqueItemsWord} (${missingWeeklyCartItems.length} ${t.missingWord}).`}
             </p>
           </div>
 
@@ -404,26 +420,34 @@ export function MealPlannerView({
                     onClick={() =>
                       onAddItemsToCart(
                         missingWeeklyCartItems,
-                        `Added ${missingWeeklyCartItems.length} missing weekly ingredients to cart`
+                        isTelugu
+                          ? `${missingWeeklyCartItems.length} లేని వారపు సరుకులు కార్ట్‌లో జతచేయబడ్డాయి`
+                          : `Added ${missingWeeklyCartItems.length} missing weekly ingredients to cart`
                       )
                     }
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-lg transition-colors cursor-pointer"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Add Missing Items ({formatINR(missingWeeklyTotal)})</span>
+                    <span>
+                      {t.addMissingItems} ({formatINR(missingWeeklyTotal)})
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       onDirectBuyItems(
                         missingWeeklyCartItems,
-                        `Weekly Missing Ingredients (${missingWeeklyCartItems.length} items)`
+                        isTelugu
+                          ? `వారపు లేని సరుకులు (${missingWeeklyCartItems.length})`
+                          : `Weekly Missing Ingredients (${missingWeeklyCartItems.length} items)`
                       )
                     }
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>Buy Missing Now ({formatINR(missingWeeklyTotal)})</span>
+                    <span>
+                      {t.buyMissingNow} ({formatINR(missingWeeklyTotal)})
+                    </span>
                   </button>
                 </>
               )}
@@ -432,13 +456,17 @@ export function MealPlannerView({
                 onClick={() =>
                   onAddItemsToCart(
                     weeklyMealKitItems,
-                    `Added ${weeklyMealKitItems.length} weekly meal kits to cart`
+                    isTelugu
+                      ? `${weeklyMealKitItems.length} వారపు మీల్ కిట్లు కార్ట్‌లో జతచేయబడ్డాయి`
+                      : `Added ${weeklyMealKitItems.length} weekly meal kits to cart`
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#2E5E36] hover:bg-[#234A2A] rounded-lg transition-colors cursor-pointer"
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Add All Meal Kits ({formatINR(weeklyKitsTotal)})</span>
+                <span>
+                  {t.addAllMealKits} ({formatINR(weeklyKitsTotal)})
+                </span>
               </button>
             </div>
           )}
@@ -473,12 +501,13 @@ export function MealPlannerView({
                     <p className="text-[11px] text-[#63584F] mt-0.5">
                       {item.owned ? (
                         <span className="text-[#2E5E36] font-medium inline-flex items-center gap-1">
-                          <Check className="w-3 h-3" /> In kitchen
+                          <Check className="w-3 h-3" /> {t.inKitchenShort}
                         </span>
                       ) : (
-                        <span className="text-[#C84B14] font-semibold">Missing</span>
+                        <span className="text-[#C84B14] font-semibold">{t.missingWord}</span>
                       )}{' '}
-                      · Used in {item.usedInCount} {item.usedInCount === 1 ? 'meal' : 'meals'}
+                      · {t.usedInWord} {item.usedInCount}{' '}
+                      {item.usedInCount === 1 ? t.mealWord : t.mealsWord}
                     </p>
                   </div>
                 </div>
@@ -510,11 +539,10 @@ export function MealPlannerView({
             <div className="p-5 border-b border-[#E5E2DC] flex items-center justify-between gap-4">
               <div>
                 <h3 className="font-display text-xl font-semibold text-[#1C1510]">
-                  Select Dish · {pickerTarget.day} {pickerTarget.slot}
+                  {t.selectDishTitle} · {localizeDay(pickerTarget.day, lang)}{' '}
+                  {localizeMealSlot(pickerTarget.slot, lang)}
                 </h3>
-                <p className="text-xs text-[#63584F] mt-0.5">
-                  Choose any of our 60 Andhra &amp; Telangana recipes and set servings.
-                </p>
+                <p className="text-xs text-[#63584F] mt-0.5">{t.chooseFrom60}</p>
               </div>
               <button
                 type="button"
@@ -533,13 +561,13 @@ export function MealPlannerView({
                   type="text"
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="Filter dishes..."
+                  placeholder={t.filterDishesPlaceholder}
                   className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E5E2DC] rounded-lg focus:outline-none focus:border-[#C84B14]"
                 />
               </div>
 
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#63584F] font-medium">Persons:</span>
+                <span className="text-[#63584F] font-medium">{t.personsLabel}</span>
                 <div className="inline-flex items-center gap-1 bg-white border border-[#E5E2DC] rounded-lg p-1">
                   <button
                     type="button"
@@ -563,37 +591,42 @@ export function MealPlannerView({
             </div>
 
             <div className="overflow-y-auto p-4 divide-y divide-[#F3F2EE]">
-              {pickerRecipes.map((r) => (
-                <div
-                  key={r.id}
-                  className="py-3 flex items-center justify-between gap-4"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-[#1C1510]">
-                      {r.name}{' '}
-                      {r.subtitle && (
-                        <span className="text-xs font-normal text-[#63584F]">
-                          · {r.subtitle}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-[#63584F] mt-0.5 font-mono tabular-nums">
-                      <span className="font-sans">{r.region} · {r.category}</span> ·{' '}
-                      {r.nutrition.calories} kcal · {r.nutrition.protein}g protein
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAssignMeal(pickerTarget.day, pickerTarget.slot, r.id, pickerServings);
-                      setPickerTarget(null);
-                    }}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              {pickerRecipes.map((r) => {
+                const rm = getLocalizedRecipeMeta(r, lang);
+                return (
+                  <div
+                    key={r.id}
+                    className="py-3 flex items-center justify-between gap-4"
                   >
-                    Select
-                  </button>
-                </div>
-              ))}
+                    <div>
+                      <p className="text-sm font-semibold text-[#1C1510]">
+                        {rm.name}{' '}
+                        {rm.subtitle && (
+                          <span className="text-xs font-normal text-[#63584F]">
+                            · {rm.subtitle}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-[#63584F] mt-0.5 font-mono tabular-nums">
+                        <span className="font-sans">
+                          {localizeRegion(r.region, lang)} · {localizeCategory(r.category, lang)}
+                        </span>{' '}
+                        · {r.nutrition.calories} kcal · {r.nutrition.protein}g {t.proteinShort}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAssignMeal(pickerTarget.day, pickerTarget.slot, r.id, pickerServings);
+                        setPickerTarget(null);
+                      }}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {t.selectBtn}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

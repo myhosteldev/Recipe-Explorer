@@ -19,9 +19,29 @@ import {
   formatINR,
   getMealKitPrice,
   getScaledIngredientDisplay,
-  getScaledSteps,
 } from '../utils/scaling';
 import { getStepTiming } from '../utils/recipeBot';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  UI_TEXT,
+  localizeCategory,
+  localizeDay,
+  localizeDietary,
+  localizeMealSlot,
+  localizePersonWord,
+  localizePersons,
+  localizeRegion,
+  localizeSpice,
+  localizeStepTimingLabel,
+} from '../i18n/translations';
+import {
+  getLocalizedPantryItem,
+  getLocalizedRecipeMeta,
+  getLocalizedScaledSteps,
+  localizeIngredientName,
+  localizeIngredientNote,
+  localizeUnitText,
+} from '../i18n/recipeTelugu';
 import { NutritionChart } from './NutritionChart';
 import { TimedRecipeBotPlayer } from './TimedRecipeBotPlayer';
 
@@ -68,6 +88,10 @@ export function RecipeDetailView({
   onAskChef,
   onBack,
 }: RecipeDetailViewProps) {
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+  const meta = useMemo(() => getLocalizedRecipeMeta(recipe, lang), [recipe, lang]);
+
   const [planDay, setPlanDay] = useState<DayOfWeek>('Monday');
   const [planSlot, setPlanSlot] = useState<MealSlot>(
     recipe.category === 'Breakfast & Tiffins'
@@ -81,7 +105,10 @@ export function RecipeDetailView({
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
 
-  const scaledSteps = useMemo(() => getScaledSteps(recipe, servings), [recipe, servings]);
+  const scaledSteps = useMemo(
+    () => getLocalizedScaledSteps(recipe, servings, lang),
+    [recipe, servings, lang]
+  );
   const kitPrice = useMemo(() => getMealKitPrice(recipe, servings), [recipe, servings]);
   const totalMinutes = recipe.prepMinutes + recipe.cookMinutes;
 
@@ -92,14 +119,16 @@ export function RecipeDetailView({
 
   const ingredientRows = useMemo(() => {
     return recipe.ingredients.map((ing) => {
-      const pantry = PANTRY_MAP[ing.pantryId];
+      const rawPantry = PANTRY_MAP[ing.pantryId];
+      const pantry = rawPantry ? getLocalizedPantryItem(rawPantry, lang) : undefined;
       const owned = ownedPantryIds.has(ing.pantryId);
-      const displayQty = getScaledIngredientDisplay(
+      const rawQty = getScaledIngredientDisplay(
         ing.baseAmount,
         ing.unit,
         recipe.baseServings,
         servings
       );
+      const displayQty = localizeUnitText(rawQty, lang);
       const packsNeeded = calculatePackCount(
         ing.baseAmount,
         ing.unit,
@@ -108,6 +137,8 @@ export function RecipeDetailView({
       );
       return {
         ...ing,
+        displayName: localizeIngredientName(ing.name, ing.pantryId, lang),
+        displayNote: localizeIngredientNote(ing.note, lang),
         pantry,
         owned,
         displayQty,
@@ -115,7 +146,7 @@ export function RecipeDetailView({
         estimatedCost: (pantry?.price ?? 45) * packsNeeded,
       };
     });
-  }, [recipe, servings, ownedPantryIds]);
+  }, [recipe, servings, ownedPantryIds, lang]);
 
   const missingRows = useMemo(
     () => ingredientRows.filter((row) => !row.owned && row.pantry),
@@ -169,13 +200,15 @@ export function RecipeDetailView({
           className="inline-flex items-center gap-2 text-sm font-medium text-[#63584F] hover:text-[#1C1510] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to all 60 recipes</span>
+          <span>{t.backToAll}</span>
         </button>
 
         <div className="flex items-center gap-2 text-xs text-[#63584F]">
-          <span className="font-medium text-[#1C1510]">{recipe.region} Cuisine</span>
+          <span className="font-medium text-[#1C1510]">
+            {localizeRegion(recipe.region, lang)} {t.cuisineSuffix}
+          </span>
           <span aria-hidden="true">·</span>
-          <span>{recipe.category}</span>
+          <span>{localizeCategory(recipe.category, lang)}</span>
           <span aria-hidden="true">·</span>
           <span
             className={
@@ -184,7 +217,7 @@ export function RecipeDetailView({
                 : 'text-[#C84B14] font-semibold'
             }
           >
-            {recipe.dietary}
+            {localizeDietary(recipe.dietary, lang)}
           </span>
         </div>
       </div>
@@ -196,7 +229,7 @@ export function RecipeDetailView({
             <div className="aspect-[16/10] w-full bg-[#F3F2EE]">
               <img
                 src={getRecipeImage(recipe)}
-                alt={recipe.name}
+                alt={meta.name}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
@@ -204,26 +237,30 @@ export function RecipeDetailView({
             <div className="p-6 space-y-3">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1C1510] [text-wrap:balance]">
-                  {recipe.name}
+                  {meta.name}
                 </h1>
-                {recipe.subtitle && (
-                  <span className="text-base text-[#63584F] font-medium">
-                    {recipe.subtitle}
-                  </span>
+                {meta.subtitle && (
+                  <span className="text-base text-[#63584F] font-medium">{meta.subtitle}</span>
                 )}
               </div>
-              <p className="text-[15px] text-[#63584F] leading-relaxed">
-                {recipe.description}
-              </p>
+              <p className="text-[15px] text-[#63584F] leading-relaxed">{meta.description}</p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-xs text-[#63584F] font-mono tabular-nums">
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 font-sans">
                   <Clock className="w-3.5 h-3.5 text-[#1C1510]" />
-                  Prep {recipe.prepMinutes}m · Cook {recipe.cookMinutes}m ({totalMinutes}m total)
+                  {t.prepLabel} {recipe.prepMinutes}
+                  {isTelugu ? ' నిమి.' : 'm'} · {t.cookLabel} {recipe.cookMinutes}
+                  {isTelugu ? ' నిమి.' : 'm'} ({totalMinutes}
+                  {isTelugu ? ' నిమి. ' : 'm '}
+                  {t.totalLabel})
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-sans">Spice: {recipe.spiceLevel}</span>
+                <span className="font-sans">
+                  {t.spicePrefix}: {localizeSpice(recipe.spiceLevel, lang)}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>{recipe.steps.length} steps</span>
+                <span className="font-sans">
+                  {scaledSteps.length} {t.stepsWord}
+                </span>
               </div>
             </div>
           </div>
@@ -231,7 +268,7 @@ export function RecipeDetailView({
           <NutritionChart
             nutritionPerServing={recipe.nutrition}
             servings={servings}
-            dishName={recipe.name}
+            dishName={meta.name}
           />
         </div>
 
@@ -242,16 +279,13 @@ export function RecipeDetailView({
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-xl font-semibold text-[#1C1510] flex items-center gap-2">
                   <Users className="w-5 h-5 text-[#C84B14]" />
-                  <span>Cook for How Many Persons?</span>
+                  <span>{t.cookForHowMany}</span>
                 </h2>
                 <span className="font-mono tabular-nums text-xs text-[#63584F]">
-                  Base: {recipe.baseServings}
+                  {t.baseLabel}: {recipe.baseServings}
                 </span>
               </div>
-              <p className="text-xs text-[#63584F]">
-                Ingredients, step amounts, nutrition totals, voice readout, and kit price calculate
-                per person automatically.
-              </p>
+              <p className="text-xs text-[#63584F]">{t.scalingHint}</p>
             </div>
 
             <div className="flex items-center justify-between gap-4 bg-[#FAFAF9] border border-[#E5E2DC] rounded-xl p-3">
@@ -270,7 +304,7 @@ export function RecipeDetailView({
                   {servings}
                 </div>
                 <div className="text-xs text-[#63584F] mt-1">
-                  {servings === 1 ? 'Person' : 'Persons'}
+                  {localizePersonWord(servings, lang)}
                 </div>
               </div>
 
@@ -305,12 +339,9 @@ export function RecipeDetailView({
             <div className="pt-5 border-t border-[#E5E2DC] space-y-4">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <p className="text-sm font-semibold text-[#1C1510]">
-                    Pre-Portioned Meal Kit
-                  </p>
+                  <p className="text-sm font-semibold text-[#1C1510]">{t.prePortionedKit}</p>
                   <p className="text-xs text-[#63584F]">
-                    Exact fresh produce, whole spices &amp; tempering for {servings}{' '}
-                    {servings === 1 ? 'person' : 'persons'}
+                    {t.kitDescPrefix} {localizePersons(servings, lang)}
                   </p>
                 </div>
                 <div className="text-right">
@@ -318,7 +349,8 @@ export function RecipeDetailView({
                     {formatINR(kitPrice)}
                   </p>
                   <p className="font-mono tabular-nums text-[11px] text-[#2E5E36]">
-                    {formatINR(Math.round(kitPrice / servings))}/person
+                    {formatINR(Math.round(kitPrice / servings))}
+                    {t.perPersonSuffix}
                   </p>
                 </div>
               </div>
@@ -330,7 +362,7 @@ export function RecipeDetailView({
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  <span>Add Kit</span>
+                  <span>{t.addKit}</span>
                 </button>
                 <button
                   type="button"
@@ -338,7 +370,7 @@ export function RecipeDetailView({
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Zap className="w-4 h-4" />
-                  <span>Buy Kit Now</span>
+                  <span>{t.buyKitNow}</span>
                 </button>
               </div>
             </div>
@@ -351,7 +383,7 @@ export function RecipeDetailView({
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1C1510] border border-[#E5E2DC] hover:bg-[#F3F2EE] rounded-lg transition-colors cursor-pointer"
                 >
                   <CalendarPlus className="w-3.5 h-3.5 text-[#2E5E36]" />
-                  <span>Add to Meal Plan</span>
+                  <span>{t.addToMealPlan}</span>
                 </button>
                 <button
                   type="button"
@@ -359,7 +391,7 @@ export function RecipeDetailView({
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1C1510] border border-[#E5E2DC] hover:bg-[#F3F2EE] rounded-lg transition-colors cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5 text-[#C84B14]" />
-                  <span>Open Recipe Bot</span>
+                  <span>{t.heroBotBtn}</span>
                 </button>
               </div>
 
@@ -373,7 +405,7 @@ export function RecipeDetailView({
                     >
                       {DAYS.map((d) => (
                         <option key={d} value={d}>
-                          {d}
+                          {localizeDay(d, lang)}
                         </option>
                       ))}
                     </select>
@@ -384,7 +416,7 @@ export function RecipeDetailView({
                     >
                       {MEAL_SLOTS.map((s) => (
                         <option key={s} value={s}>
-                          {s}
+                          {localizeMealSlot(s, lang)}
                         </option>
                       ))}
                     </select>
@@ -397,7 +429,8 @@ export function RecipeDetailView({
                     }}
                     className="w-full py-2 text-xs font-semibold text-white bg-[#2E5E36] hover:bg-[#234A2A] rounded-lg transition-colors cursor-pointer"
                   >
-                    Save to {planDay} {planSlot} ({servings} {servings === 1 ? 'person' : 'persons'})
+                    {t.saveToSlotPrefix} {localizeDay(planDay, lang)} {localizeMealSlot(planSlot, lang)}{' '}
+                    ({localizePersons(servings, lang)})
                   </button>
                 </div>
               )}
@@ -412,16 +445,15 @@ export function RecipeDetailView({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-semibold text-[#1C1510]">
-                Ingredient Check
+                {t.ingredientCheck}
               </h2>
               <span className="font-mono tabular-nums text-xs text-[#63584F]">
-                For {servings} {servings === 1 ? 'person' : 'persons'}
+                {t.forLabel} {localizePersons(servings, lang)}
               </span>
             </div>
             <p className="text-xs text-[#63584F] leading-relaxed">
-              Tick off items you already have in your kitchen. Unchecked items are marked{' '}
-              <strong className="text-[#C84B14]">Missing</strong> and ready to add to cart or buy
-              directly.
+              {t.ingredientCheckHintStart}{' '}
+              <strong className="text-[#C84B14]">{t.missingWord}</strong> {t.ingredientCheckHintEnd}
             </p>
           </div>
 
@@ -438,7 +470,7 @@ export function RecipeDetailView({
               }
               className="px-2.5 py-1.5 bg-[#F3F2EE] hover:bg-[#E5E2DC] text-[#1C1510] font-medium rounded-md transition-colors cursor-pointer"
             >
-              Have Pantry Staples
+              {t.haveStaples}
             </button>
             <button
               type="button"
@@ -450,7 +482,7 @@ export function RecipeDetailView({
               }
               className="px-2.5 py-1.5 bg-[#F3F2EE] hover:bg-[#E5E2DC] text-[#1C1510] font-medium rounded-md transition-colors cursor-pointer"
             >
-              Have All
+              {t.haveAll}
             </button>
             <button
               type="button"
@@ -462,7 +494,7 @@ export function RecipeDetailView({
               }
               className="px-2.5 py-1.5 bg-[#F3F2EE] hover:bg-[#E5E2DC] text-[#1C1510] font-medium rounded-md transition-colors cursor-pointer"
             >
-              Uncheck All
+              {t.uncheckAll}
             </button>
           </div>
 
@@ -486,7 +518,7 @@ export function RecipeDetailView({
                           row.owned ? 'line-through text-[#8A7E74]' : 'text-[#1C1510]'
                         }`}
                       >
-                        {row.name}
+                        {row.displayName}
                       </span>
                       <span className="font-mono tabular-nums text-xs font-semibold text-[#C84B14]">
                         {row.displayQty}
@@ -494,10 +526,10 @@ export function RecipeDetailView({
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#63584F] mt-0.5">
                       {row.owned ? (
-                        <span className="text-[#2E5E36] font-medium">In your kitchen</span>
+                        <span className="text-[#2E5E36] font-medium">{t.inYourKitchen}</span>
                       ) : (
                         <>
-                          <span className="text-[#C84B14] font-semibold">Missing</span>
+                          <span className="text-[#C84B14] font-semibold">{t.missingWord}</span>
                           <span aria-hidden="true">·</span>
                           {row.pantry && (
                             <span className="font-mono tabular-nums">
@@ -507,10 +539,10 @@ export function RecipeDetailView({
                           )}
                         </>
                       )}
-                      {row.note && (
+                      {row.displayNote && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>{row.note}</span>
+                          <span>{row.displayNote}</span>
                         </>
                       )}
                     </div>
@@ -534,12 +566,14 @@ export function RecipeDetailView({
                             aisle: row.pantry!.aisle,
                           },
                         ],
-                        `Added ${row.pantry!.name} to cart`
+                        isTelugu
+                          ? `${row.pantry!.name} కార్ట్‌లో జతచేయబడింది`
+                          : `Added ${row.pantry!.name} to cart`
                       )
                     }
                     className="px-2.5 py-1 text-xs font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-md transition-colors shrink-0 cursor-pointer"
                   >
-                    + Add
+                    {t.addShort}
                   </button>
                 )}
               </li>
@@ -551,10 +585,9 @@ export function RecipeDetailView({
               <div className="bg-[#EDF4EE] border border-[#2E5E36]/20 rounded-xl p-4 flex items-center gap-3">
                 <Check className="w-5 h-5 text-[#2E5E36] shrink-0" />
                 <div className="text-xs text-[#1C1510]">
-                  <p className="font-semibold text-[#2E5E36]">All ingredients available</p>
+                  <p className="font-semibold text-[#2E5E36]">{t.allIngAvailable}</p>
                   <p className="text-[#63584F] mt-0.5">
-                    You have everything checked off to cook {recipe.name} for {servings}{' '}
-                    {servings === 1 ? 'person' : 'persons'}.
+                    {t.allIngAvailableBody} {meta.name} ({localizePersons(servings, lang)}).
                   </p>
                 </div>
               </div>
@@ -563,10 +596,10 @@ export function RecipeDetailView({
                 <div className="flex items-baseline justify-between gap-2">
                   <div>
                     <p className="text-sm font-semibold text-[#1C1510]">
-                      {missingCartItems.length} of {recipe.ingredients.length} ingredients missing
+                      {missingCartItems.length}/{recipe.ingredients.length} {t.ingredientsMissing}
                     </p>
                     <p className="text-xs text-[#63584F]">
-                      Scaled packs for {servings} {servings === 1 ? 'person' : 'persons'}
+                      {t.scaledPacksFor} {localizePersons(servings, lang)}
                     </p>
                   </div>
                   <p className="font-mono tabular-nums text-lg font-semibold text-[#1C1510]">
@@ -580,26 +613,30 @@ export function RecipeDetailView({
                     onClick={() =>
                       onAddIngredientItems(
                         missingCartItems,
-                        `Added ${missingCartItems.length} missing ingredients to cart`
+                        isTelugu
+                          ? `${missingCartItems.length} లేని పదార్థాలు కార్ట్‌లో జతచేయబడ్డాయి`
+                          : `Added ${missingCartItems.length} missing ingredients to cart`
                       )
                     }
                     className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#1C1510] bg-white border border-[#E5E2DC] hover:bg-[#F3F2EE] rounded-lg transition-colors cursor-pointer"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Add Missing to Cart</span>
+                    <span>{t.addMissingToCart}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       onDirectBuyItems(
                         missingCartItems,
-                        `Missing items for ${recipe.name} (${servings} ${servings === 1 ? 'person' : 'persons'})`
+                        isTelugu
+                          ? `${meta.name} లేని పదార్థాలు (${localizePersons(servings, lang)})`
+                          : `Missing items for ${recipe.name} (${localizePersons(servings, lang)})`
                       )
                     }
                     className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5" />
-                    <span>Buy Missing Now</span>
+                    <span>{t.buyMissingNow}</span>
                   </button>
                 </div>
               </div>
@@ -625,11 +662,11 @@ export function RecipeDetailView({
           <div className="bg-white border border-[#E5E2DC] rounded-2xl p-6 space-y-4">
             <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-[#E5E2DC]">
               <h2 className="font-display text-2xl font-semibold text-[#1C1510]">
-                Preparation Method
+                {t.prepMethod}
               </h2>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-[#63584F] font-mono tabular-nums">
-                  {completedSteps.size}/{scaledSteps.length} done
+                  {completedSteps.size}/{scaledSteps.length} {t.doneWord}
                 </span>
                 {completedSteps.size > 0 && (
                   <button
@@ -640,7 +677,7 @@ export function RecipeDetailView({
                     }}
                     className="text-xs font-semibold text-[#C84B14] hover:underline cursor-pointer"
                   >
-                    Reset
+                    {t.resetWord}
                   </button>
                 )}
               </div>
@@ -688,7 +725,7 @@ export function RecipeDetailView({
                         {step}
                       </p>
                       <p className="text-[11px] font-mono tabular-nums text-[#63584F] mt-1">
-                        Step time: {timing.label}
+                        {t.stepTimeLabel}: {localizeStepTimingLabel(timing.label, lang)}
                       </p>
                     </div>
                   </li>

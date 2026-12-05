@@ -22,6 +22,9 @@ import {
   syncKitchenState,
   updateAccountProfile,
 } from './services/accountApi';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { UI_TEXT, localizeDay, localizeMealSlot } from './i18n/translations';
+import { getLocalizedRecipeMeta } from './i18n/recipeTelugu';
 import { FirebaseErrorBoundary } from './components/FirebaseErrorBoundary';
 import { Navbar } from './components/Navbar';
 import { RecipeBrowser } from './components/RecipeBrowser';
@@ -106,6 +109,9 @@ function loadJSON<T>(key: string, fallback: T): T {
 }
 
 function RecipeExplorerApp() {
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+
   // Server-backed ID + Password Account State (session token held strictly in JS memory)
   const [profile, setProfile] = useState<UserProfileData | null>(null);
   const [guestMode, setGuestMode] = useState(false);
@@ -264,14 +270,22 @@ function RecipeExplorerApp() {
   const handleLogin = async (userId: string, password: string) => {
     const authedProfile = await loginAccount({ userId, password });
     await hydrateAfterAuth(authedProfile);
-    showToast(`Welcome back, ${authedProfile.displayName}!`);
+    showToast(
+      isTelugu
+        ? `తిరిగి స్వాగతం, ${authedProfile.displayName}!`
+        : `Welcome back, ${authedProfile.displayName}!`
+    );
     setActiveView('recipes');
   };
 
   const handleRegister = async (userId: string, password: string, displayName: string) => {
     const authedProfile = await registerAccount({ userId, password, displayName });
     await hydrateAfterAuth(authedProfile);
-    showToast(`Account @${authedProfile.userId} created and synced!`);
+    showToast(
+      isTelugu
+        ? `ఖాతా @${authedProfile.userId} సృష్టించబడింది!`
+        : `Account @${authedProfile.userId} created and synced!`
+    );
     setActiveView('recipes');
   };
 
@@ -282,7 +296,7 @@ function RecipeExplorerApp() {
     setGuestMode(false);
     lastSavedFingerprintRef.current = '';
     setActiveView('account');
-    showToast('Signed out cleanly');
+    showToast(isTelugu ? 'లాగ్ అవుట్ అయింది' : 'Signed out cleanly');
   };
 
   const handleContinueAsGuest = () => {
@@ -297,7 +311,7 @@ function RecipeExplorerApp() {
     if (typeof updated.defaultServings === 'number') {
       setSelectedServings(updated.defaultServings);
     }
-    showToast('Profile saved to database');
+    showToast(isTelugu ? 'ప్రొఫైల్ డేటాబేస్‌లో సేవ్ అయింది' : 'Profile saved to database');
   };
 
   // Cart Handlers
@@ -319,12 +333,15 @@ function RecipeExplorerApp() {
 
   const addMealKitToCart = (recipe: Recipe, servings: number) => {
     const kitPrice = getMealKitPrice(recipe, servings);
+    const meta = getLocalizedRecipeMeta(recipe, lang);
     const entry: CartItem = {
       key: `kit:${recipe.id}:${servings}`,
       kind: 'meal-kit',
       id: recipe.id,
-      name: `${recipe.name} Meal Kit`,
-      subtitle: `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
+      name: `${meta.name} ${t.mealKitSuffix}`,
+      subtitle: isTelugu
+        ? `${servings} మందికి సరిపడా`
+        : `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
       unitPrice: kitPrice,
       quantity: 1,
       servings,
@@ -333,18 +350,23 @@ function RecipeExplorerApp() {
     };
     addItemsToCart(
       [entry],
-      `Added ${recipe.name} Meal Kit (${servings} ${servings === 1 ? 'person' : 'persons'}) to basket`
+      isTelugu
+        ? `${meta.name} మీల్ కిట్ (${servings} మందికి) కార్ట్‌లో జతచేయబడింది`
+        : `Added ${recipe.name} Meal Kit (${servings} ${servings === 1 ? 'person' : 'persons'}) to basket`
     );
   };
 
   const handleDirectBuyMealKit = (recipe: Recipe, servings: number) => {
     const kitPrice = getMealKitPrice(recipe, servings);
+    const meta = getLocalizedRecipeMeta(recipe, lang);
     const entry: CartItem = {
       key: `kit:${recipe.id}:${servings}`,
       kind: 'meal-kit',
       id: recipe.id,
-      name: `${recipe.name} Meal Kit`,
-      subtitle: `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
+      name: `${meta.name} ${t.mealKitSuffix}`,
+      subtitle: isTelugu
+        ? `${servings} మందికి సరిపడా`
+        : `${recipe.region} · Serves ${servings} ${servings === 1 ? 'person' : 'persons'}`,
       unitPrice: kitPrice,
       quantity: 1,
       servings,
@@ -354,7 +376,9 @@ function RecipeExplorerApp() {
     setCheckoutState({
       open: true,
       items: [entry],
-      sourceLabel: `Direct Purchase · ${recipe.name} Meal Kit (${servings}p)`,
+      sourceLabel: isTelugu
+        ? `నేరుగా కొనుగోలు · ${meta.name} మీల్ కిట్ (${servings} మందికి)`
+        : `Direct Purchase · ${recipe.name} Meal Kit (${servings}p)`,
       isCartCheckout: false,
     });
   };
@@ -413,7 +437,11 @@ function RecipeExplorerApp() {
         [slot]: { recipeId, servings },
       },
     }));
-    showToast(`Saved to ${day} ${slot}`);
+    showToast(
+      isTelugu
+        ? `${localizeDay(day, lang)} ${localizeMealSlot(slot, lang)} లో సేవ్ అయింది`
+        : `Saved to ${day} ${slot}`
+    );
   };
 
   const handleRemoveMeal = (day: DayOfWeek, slot: MealSlot) => {
@@ -586,46 +614,46 @@ function RecipeExplorerApp() {
               className="w-8 h-8 rounded-full object-cover border border-[#E5E2DC]"
             />
             <div>
-              <p className="font-display font-semibold text-[#1C1510]">Recipe Explorer</p>
-              <p>Discover · Cook · Enjoy — Authentic Andhra &amp; Telangana Recipes</p>
+              <p className="font-display font-semibold text-[#1C1510]">{t.brandName}</p>
+              <p>{t.brandTagline}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center justify-center gap-5">
             <button
               type="button"
               onClick={() => handleChangeView('recipes')}
               className="hover:text-[#1C1510] cursor-pointer"
             >
-              60 Recipes
+              {t.footer60Recipes}
             </button>
             <button
               type="button"
               onClick={() => handleChangeView('planner')}
               className="hover:text-[#1C1510] cursor-pointer"
             >
-              Meal Planner
+              {t.navPlanner}
             </button>
             <button
               type="button"
               onClick={() => handleChangeView('market')}
               className="hover:text-[#1C1510] cursor-pointer"
             >
-              Pantry &amp; Kits
+              {t.footerPantryKits}
             </button>
             <button
               type="button"
               onClick={() => handleChangeView('voice')}
               className="hover:text-[#1C1510] cursor-pointer"
             >
-              Recipe Bot
+              {t.navBot}
             </button>
             <button
               type="button"
               onClick={() => handleChangeView('account')}
               className="hover:text-[#1C1510] cursor-pointer"
             >
-              {profile ? `@${profile.userId}` : 'Sign In'}
+              {profile ? `@${profile.userId}` : t.navSignIn}
             </button>
           </div>
         </div>
@@ -672,6 +700,11 @@ function RecipeExplorerApp() {
           if (checkoutState.isCartCheckout) {
             setCart([]);
           }
+          showToast(
+            lang === 'te'
+              ? `ఆర్డర్ ${newOrder.orderId} విజయవంతంగా ప్లేస్ చేయబడింది!`
+              : `Order ${newOrder.orderId} placed successfully!`
+          );
           if (profile) {
             void saveAccountOrder(newOrder).catch((err) => {
               console.error('Failed to persist order to database:', err);
@@ -702,7 +735,9 @@ function RecipeExplorerApp() {
 export default function App() {
   return (
     <FirebaseErrorBoundary>
-      <RecipeExplorerApp />
+      <LanguageProvider>
+        <RecipeExplorerApp />
+      </LanguageProvider>
     </FirebaseErrorBoundary>
   );
 }

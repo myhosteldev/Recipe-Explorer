@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { NutritionInfo } from '../types';
 import { scaleNutrition } from '../utils/scaling';
+import { useLanguage } from '../context/LanguageContext';
+import { UI_TEXT, localizePersons } from '../i18n/translations';
 
 interface NutritionChartProps {
   nutritionPerServing: NutritionInfo;
@@ -22,6 +24,8 @@ export function NutritionChart({
   servings,
   dishName,
 }: NutritionChartProps) {
+  const { lang } = useLanguage();
+  const t = UI_TEXT[lang];
   const [mode, setMode] = useState<'per-person' | 'total'>('per-person');
 
   const multiplier = mode === 'per-person' ? 1 : servings;
@@ -46,31 +50,31 @@ export function NutritionChart({
 
   const nutrientRows = [
     {
-      label: 'Protein',
+      label: t.proteinLabel,
       value: `${active.protein} g`,
       dv: Math.round((active.protein / DAILY_VALUES.protein) * 100),
       barColor: 'bg-[#2E5E36]',
     },
     {
-      label: 'Carbohydrates',
+      label: t.carbsLabel,
       value: `${active.carbs} g`,
       dv: Math.round((active.carbs / DAILY_VALUES.carbs) * 100),
       barColor: 'bg-[#C84B14]',
     },
     {
-      label: 'Total Fat',
+      label: t.fatLabel,
       value: `${active.fat} g`,
       dv: Math.round((active.fat / DAILY_VALUES.fat) * 100),
       barColor: 'bg-[#B7791F]',
     },
     {
-      label: 'Dietary Fiber',
+      label: t.fiberLabel,
       value: `${active.fiber} g`,
       dv: Math.round((active.fiber / DAILY_VALUES.fiber) * 100),
       barColor: 'bg-[#3F7D4C]',
     },
     {
-      label: 'Sodium',
+      label: t.sodiumLabel,
       value: `${active.sodium} mg`,
       dv: Math.round((active.sodium / DAILY_VALUES.sodium) * 100),
       barColor: 'bg-[#7A6F66]',
@@ -85,12 +89,12 @@ export function NutritionChart({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5E2DC]">
         <div>
           <h3 className="font-display text-lg font-semibold text-[#1C1510]">
-            Nutrition Chart
+            {t.nutritionChart}
           </h3>
           <p className="text-xs text-[#63584F] mt-0.5">
             {mode === 'per-person'
-              ? 'Values per 1 person serving · % Daily Value (2,000 kcal basis)'
-              : `Total cooked batch for ${servings} ${servings === 1 ? 'person' : 'persons'}`}
+              ? t.perPersonSub
+              : `${t.totalBatchSub} ${localizePersons(servings, lang)}`}
           </p>
         </div>
 
@@ -110,7 +114,7 @@ export function NutritionChart({
                 : 'text-[#63584F] hover:text-[#1C1510]'
             }`}
           >
-            Per Person
+            {t.perPersonTab}
           </button>
           <button
             type="button"
@@ -123,7 +127,7 @@ export function NutritionChart({
                 : 'text-[#63584F] hover:text-[#1C1510]'
             }`}
           >
-            Total ({servings} {servings === 1 ? 'Person' : 'Persons'})
+            {t.totalTab} ({localizePersons(servings, lang)})
           </button>
         </div>
       </div>
@@ -185,19 +189,19 @@ export function NutritionChart({
 
           <div className="w-full grid grid-cols-3 gap-2 mt-4 text-center border-t border-[#F3F2EE] pt-3">
             <div>
-              <p className="text-[11px] text-[#63584F]">Carbs</p>
+              <p className="text-[11px] text-[#63584F]">{t.carbsShort}</p>
               <p className="font-mono tabular-nums text-xs font-semibold text-[#C84B14]">
                 {carbsPct}%
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-[#63584F]">Protein</p>
+              <p className="text-[11px] text-[#63584F]">{t.proteinLabel}</p>
               <p className="font-mono tabular-nums text-xs font-semibold text-[#2E5E36]">
                 {proteinPct}%
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-[#63584F]">Fat</p>
+              <p className="text-[11px] text-[#63584F]">{t.fatShort}</p>
               <p className="font-mono tabular-nums text-xs font-semibold text-[#B7791F]">
                 {fatPct}%
               </p>

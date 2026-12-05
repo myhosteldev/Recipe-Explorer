@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   CartItem,
+  DietaryType,
   OrderRecord,
   PantryAisle,
   Recipe,
@@ -17,6 +18,19 @@ import type {
 import { PANTRY_ITEMS } from '../data/pantry';
 import { ALL_RECIPES, getRecipeImage } from '../data/recipes';
 import { formatINR, getMealKitPrice } from '../utils/scaling';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  UI_TEXT,
+  localizeAisle,
+  localizeCategory,
+  localizePersons,
+  localizeRegion,
+} from '../i18n/translations';
+import {
+  getLocalizedPantryItem,
+  getLocalizedRecipeMeta,
+  matchesRecipeSearch,
+} from '../i18n/recipeTelugu';
 
 interface GroceryMarketViewProps {
   activeTab: 'items' | 'kits' | 'orders';
@@ -48,41 +62,40 @@ export function GroceryMarketView({
   onDirectBuyItems,
   onOpenRecipe,
 }: GroceryMarketViewProps) {
+  const { lang, isTelugu } = useLanguage();
+  const t = UI_TEXT[lang];
+
   const [search, setSearch] = useState('');
   const [aisle, setAisle] = useState<'All' | PantryAisle>('All');
   const [kitRegion, setKitRegion] = useState<'All' | Region>('All');
+  const [kitDietary, setKitDietary] = useState<'All' | DietaryType>('All');
   const [kitServings, setKitServings] = useState(4);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return PANTRY_ITEMS.filter((item) => {
       if (aisle !== 'All' && item.aisle !== aisle) return false;
-      if (
-        q &&
-        !item.name.toLowerCase().includes(q) &&
-        !item.originNote.toLowerCase().includes(q)
-      ) {
-        return false;
+      if (q) {
+        const localized = getLocalizedPantryItem(item, 'te');
+        const matchesEn =
+          item.name.toLowerCase().includes(q) || item.originNote.toLowerCase().includes(q);
+        const matchesTe =
+          localized.name.toLowerCase().includes(q) ||
+          localized.originNote.toLowerCase().includes(q);
+        if (!matchesEn && !matchesTe) return false;
       }
       return true;
-    });
-  }, [search, aisle]);
+    }).map((item) => getLocalizedPantryItem(item, lang));
+  }, [search, aisle, lang]);
 
   const filteredKits = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return ALL_RECIPES.filter((r) => {
       if (kitRegion !== 'All' && r.region !== kitRegion) return false;
-      if (
-        q &&
-        !r.name.toLowerCase().includes(q) &&
-        !(r.subtitle || '').toLowerCase().includes(q) &&
-        !r.category.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
+      if (kitDietary !== 'All' && r.dietary !== kitDietary) return false;
+      if (search.trim() && !matchesRecipeSearch(r, search)) return false;
       return true;
     });
-  }, [search, kitRegion]);
+  }, [search, kitRegion, kitDietary]);
 
   return (
     <div className="space-y-8">
@@ -91,12 +104,9 @@ export function GroceryMarketView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold text-[#1C1510]">
-              Fresh Pantry &amp; Doorstep Meal Kits
+              {t.marketTitle}
             </h1>
-            <p className="text-sm text-[#63584F] mt-1">
-              Shop authentic Andhra &amp; Telangana individual ingredients or pre-portioned meal
-              kits—delivered fresh to your door in 60–90 minutes.
-            </p>
+            <p className="text-sm text-[#63584F] mt-1">{t.marketSub}</p>
           </div>
 
           <div className="inline-flex items-center p-1 bg-[#F3F2EE] rounded-lg shrink-0 self-start">
@@ -109,7 +119,7 @@ export function GroceryMarketView({
                   : 'text-[#63584F] hover:text-[#1C1510]'
               }`}
             >
-              Individual Items ({PANTRY_ITEMS.length})
+              {t.tabIndividualItems} ({PANTRY_ITEMS.length})
             </button>
             <button
               type="button"
@@ -120,7 +130,7 @@ export function GroceryMarketView({
                   : 'text-[#63584F] hover:text-[#1C1510]'
               }`}
             >
-              Full Meal Kits (60)
+              {t.tabFullMealKits}
             </button>
             <button
               type="button"
@@ -131,7 +141,7 @@ export function GroceryMarketView({
                   : 'text-[#63584F] hover:text-[#1C1510]'
               }`}
             >
-              Orders ({orders.length})
+              {t.tabOrders} ({orders.length})
             </button>
           </div>
         </div>
@@ -144,11 +154,7 @@ export function GroceryMarketView({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={
-                  tab === 'items'
-                    ? 'Search individual items (e.g. Gongura, Guntur Chilli, Natu Kodi, Jaggery)...'
-                    : 'Search ready-to-cook meal kits...'
-                }
+                placeholder={tab === 'items' ? t.searchItemsPlaceholder : t.searchKitsPlaceholder}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAFAF9] border border-[#E5E2DC] rounded-lg focus:outline-none focus:border-[#C84B14] focus:bg-white"
               />
             </div>
@@ -166,12 +172,37 @@ export function GroceryMarketView({
                         : 'bg-[#F3F2EE] text-[#63584F] hover:text-[#1C1510]'
                     }`}
                   >
-                    {a}
+                    {a === 'All' ? t.allWord : localizeAisle(a, lang)}
                   </button>
                 ))}
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center p-1 bg-[#F3F2EE] rounded-lg">
+                  {(['All', 'Veg', 'Non-Veg'] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setKitDietary(d)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        kitDietary === d
+                          ? d === 'Veg'
+                            ? 'bg-white text-[#236B36] font-semibold shadow-xs'
+                            : d === 'Non-Veg'
+                            ? 'bg-white text-[#B83227] font-semibold shadow-xs'
+                            : 'bg-white text-[#1C1510] font-semibold shadow-xs'
+                          : 'text-[#63584F]'
+                      }`}
+                    >
+                      {d === 'All'
+                        ? t.allDiets
+                        : d === 'Veg'
+                        ? t.vegOption
+                        : t.nonVegOption}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="inline-flex items-center p-1 bg-[#F3F2EE] rounded-lg">
                   {(['All', 'Andhra', 'Telangana'] as const).map((r) => (
                     <button
@@ -184,13 +215,13 @@ export function GroceryMarketView({
                           : 'text-[#63584F]'
                       }`}
                     >
-                      {r}
+                      {r === 'All' ? t.allWord : localizeRegion(r, lang)}
                     </button>
                   ))}
                 </div>
 
                 <div className="inline-flex items-center gap-1.5 text-xs">
-                  <span className="text-[#63584F] font-medium">Pack for:</span>
+                  <span className="text-[#63584F] font-medium">{t.packForLabel}</span>
                   {[2, 4, 6, 8].map((n) => (
                     <button
                       key={n}
@@ -217,12 +248,13 @@ export function GroceryMarketView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredItems.map((item) => {
             const owned = ownedPantryIds.has(item.id);
+            const localizedAisle = localizeAisle(item.aisle, lang);
             const cartEntry: CartItem = {
               key: `ing:${item.id}`,
               kind: 'ingredient',
               id: item.id,
               name: item.name,
-              subtitle: `${item.packSize} · ${item.aisle}`,
+              subtitle: `${item.packSize} · ${localizedAisle}`,
               unitPrice: item.price,
               quantity: 1,
               aisle: item.aisle,
@@ -235,7 +267,7 @@ export function GroceryMarketView({
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-[#63584F]">
-                    <span>{item.aisle}</span>
+                    <span>{localizedAisle}</span>
                     <button
                       type="button"
                       onClick={() => onToggleOwned(item.id)}
@@ -244,7 +276,7 @@ export function GroceryMarketView({
                       }`}
                     >
                       <Check className="w-3.5 h-3.5" />
-                      <span>{owned ? 'In Kitchen' : 'Mark Owned'}</span>
+                      <span>{owned ? t.inKitchenBadge : t.markOwned}</span>
                     </button>
                   </div>
 
@@ -265,12 +297,17 @@ export function GroceryMarketView({
                     <button
                       type="button"
                       onClick={() =>
-                        onAddItemsToCart([cartEntry], `Added ${item.name} to cart`)
+                        onAddItemsToCart(
+                          [cartEntry],
+                          isTelugu
+                            ? `${item.name} కార్ట్‌లో జతచేయబడింది`
+                            : `Added ${item.name} to cart`
+                        )
                       }
                       className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-lg transition-colors cursor-pointer"
                     >
                       <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>+ Cart</span>
+                      <span>{t.addCartShort}</span>
                     </button>
                     <button
                       type="button"
@@ -278,7 +315,7 @@ export function GroceryMarketView({
                       className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      <span>Buy Now</span>
+                      <span>{t.buyNow}</span>
                     </button>
                   </div>
                 </div>
@@ -292,13 +329,16 @@ export function GroceryMarketView({
       {tab === 'kits' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredKits.map((recipe) => {
+            const meta = getLocalizedRecipeMeta(recipe, lang);
             const kitPrice = getMealKitPrice(recipe, kitServings);
             const kitEntry: CartItem = {
               key: `kit:${recipe.id}:${kitServings}`,
               kind: 'meal-kit',
               id: recipe.id,
-              name: `${recipe.name} Meal Kit`,
-              subtitle: `${recipe.region} · Serves ${kitServings} persons`,
+              name: `${meta.name} ${t.mealKitSuffix}`,
+              subtitle: isTelugu
+                ? `${localizeRegion(recipe.region, lang)} · ${localizePersons(kitServings, lang)}`
+                : `${recipe.region} · Serves ${kitServings} persons`,
               unitPrice: kitPrice,
               quantity: 1,
               servings: kitServings,
@@ -314,7 +354,7 @@ export function GroceryMarketView({
                 <div className="aspect-[4/3] w-full bg-[#F3F2EE]">
                   <img
                     src={getRecipeImage(recipe)}
-                    alt={`${recipe.name} Meal Kit`}
+                    alt={`${meta.name} ${t.mealKitSuffix}`}
                     referrerPolicy="no-referrer"
                     loading="lazy"
                     className="w-full h-full object-cover"
@@ -323,9 +363,10 @@ export function GroceryMarketView({
                 <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                   <div className="space-y-1.5">
                     <p className="text-xs text-[#63584F]">
-                      {recipe.region} · {recipe.category} ·{' '}
+                      {localizeRegion(recipe.region, lang)} ·{' '}
+                      {localizeCategory(recipe.category, lang)} ·{' '}
                       <span className="font-mono tabular-nums">
-                        {recipe.ingredients.length} pre-measured items
+                        {recipe.ingredients.length} {t.preMeasuredItems}
                       </span>
                     </p>
                     <button
@@ -333,11 +374,14 @@ export function GroceryMarketView({
                       onClick={() => onOpenRecipe(recipe, kitServings)}
                       className="block text-left font-display text-lg font-semibold text-[#1C1510] hover:text-[#C84B14] transition-colors cursor-pointer"
                     >
-                      {recipe.name} Meal Kit
+                      {meta.name} {t.mealKitSuffix}
                     </button>
                     <p className="text-xs text-[#63584F]">
-                      Portioned for <strong className="text-[#1C1510]">{kitServings} persons</strong>{' '}
-                      · Includes fresh produce, spice blend &amp; printed card.
+                      {t.portionedFor}{' '}
+                      <strong className="text-[#1C1510]">
+                        {localizePersons(kitServings, lang)}
+                      </strong>{' '}
+                      · {t.includesFreshNote}
                     </p>
                   </div>
 
@@ -347,7 +391,8 @@ export function GroceryMarketView({
                         {formatINR(kitPrice)}
                       </p>
                       <p className="font-mono tabular-nums text-[11px] text-[#2E5E36]">
-                        {formatINR(Math.round(kitPrice / kitServings))}/person
+                        {formatINR(Math.round(kitPrice / kitServings))}
+                        {t.perPersonSuffix}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -356,21 +401,26 @@ export function GroceryMarketView({
                         onClick={() =>
                           onAddItemsToCart(
                             [kitEntry],
-                            `Added ${recipe.name} Kit (${kitServings}p) to cart`
+                            isTelugu
+                              ? `${meta.name} కిట్ కార్ట్‌లో జతచేయబడింది`
+                              : `Added ${recipe.name} Kit (${kitServings}p) to cart`
                           )
                         }
                         className="px-3 py-2 text-xs font-semibold text-[#1C1510] bg-[#F3F2EE] hover:bg-[#E5E2DC] rounded-lg transition-colors cursor-pointer"
                       >
-                        + Cart
+                        {t.addCartShort}
                       </button>
                       <button
                         type="button"
                         onClick={() =>
-                          onDirectBuyItems([kitEntry], `${recipe.name} Meal Kit (${kitServings}p)`)
+                          onDirectBuyItems(
+                            [kitEntry],
+                            `${meta.name} ${t.mealKitSuffix} (${kitServings}p)`
+                          )
                         }
                         className="px-3 py-2 text-xs font-semibold text-white bg-[#C84B14] hover:bg-[#AD3E0E] rounded-lg transition-colors cursor-pointer"
                       >
-                        Buy Now
+                        {t.buyNow}
                       </button>
                     </div>
                   </div>
@@ -388,12 +438,9 @@ export function GroceryMarketView({
             <div className="bg-white border border-[#E5E2DC] rounded-2xl p-12 text-center space-y-3">
               <Package className="w-8 h-8 text-[#63584F] mx-auto" />
               <h2 className="font-display text-xl font-semibold text-[#1C1510]">
-                No doorstep orders yet
+                {t.noOrdersTitle}
               </h2>
-              <p className="text-sm text-[#63584F] max-w-md mx-auto">
-                Order individual missing ingredients or full pre-portioned meal kits and your
-                confirmed receipts will appear here.
-              </p>
+              <p className="text-sm text-[#63584F] max-w-md mx-auto">{t.noOrdersSub}</p>
             </div>
           ) : (
             orders.map((order) => (
@@ -406,7 +453,7 @@ export function GroceryMarketView({
                     <div className="flex items-center gap-2">
                       <Receipt className="w-4 h-4 text-[#2E5E36]" />
                       <h3 className="font-mono tabular-nums text-base font-semibold text-[#1C1510]">
-                        Order {order.orderId}
+                        {t.orderWord} {order.orderId}
                       </h3>
                     </div>
                     <p className="text-xs text-[#63584F] mt-1">
@@ -446,7 +493,9 @@ export function GroceryMarketView({
                     <p className="text-[#63584F]">
                       {order.customer.address}, {order.customer.city} – {order.customer.pincode}
                     </p>
-                    <p className="text-[#63584F] font-mono">Phone: {order.customer.phone}</p>
+                    <p className="text-[#63584F] font-mono">
+                      {t.phoneWord}: {order.customer.phone}
+                    </p>
                     <div className="pt-2 mt-2 border-t border-[#E5E2DC] flex items-center justify-between">
                       <span className="text-[#63584F]">{order.paymentSummary}</span>
                       <span className="font-mono tabular-nums text-sm font-semibold text-[#1C1510]">
